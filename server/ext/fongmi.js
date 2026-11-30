@@ -16,40 +16,36 @@ function syncUser() {
 }
 
 const normUrl = u => String(u || '').trim().replace(/\/+$/, '');
-const creating = new Map(); // url -> pending add, so concurrent syncs add a config once
-
-// upstream httpFetch follows redirects, so host-check every hop first. tradeoff: best effort (TOCTOU).
-async function checkRedirects(url) {
-  let u = url;
-  for (let hop = 0; hop < 5; hop++) {
-    const res = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(10000) });
-    res.body?.cancel().catch(() => {});
-    const loc = res.status >= 300 && res.status < 400 && res.headers.get('location');
-    if (!loc) return;
-    u = remoteUrl(new URL(loc, u).href, 'config.url 重定向').href;
-  }
-  throw new Error('too many redirects');
+// Parsed config from inline content or the last good download, without fetching; null if neither parses.
+function cachedConfig(r) {
+  try {
+    if (r.content) return config.interpret(config.decodeConfigText(Buffer.from(r.content)), r.url || 'http://localhost/');
+    const c = config.kvGet('cfgcache', r.url);
+    if (c) { const { text, base } = JSON.parse(c); return config.interpret(text, base); }
+  } catch { /* unparsable: not a multi-repo we can match */ }
+  return null;
 }
 
-async function repoFor(cfg) {
+// Repo id for a FongMi config, like FongMi Config.find: match by URL, else insert a row. Never touches the network,
+// so a dead or slow config cannot reject or delay received history; whether the config loads shows up later in the UI.
+// A multi-repo child matches through its parent's cached copy; never loaded, it gets its own row.
+function repoFor(cfg) {
   const url = normUrl(cfg && cfg.url);
   if (!url) throw new Error('FongMi 配置地址为空');
-  const find = async () => (await config.listRepos()).find(r => normUrl(r.url) === url);
-  let repo = await find();
-  if (repo) return repo;
-  remoteUrl(url, 'config.url');
-  if (!creating.has(url)) {
-    creating.set(url, checkRedirects(url)
-      .then(() => require('./configs').addConfig({ name: cfg.name || '', url }))
-      .then(() => console.log('[fongmi] added config from sync:', url))
-      .finally(() => creating.delete(url)));
+  const rows = db.prepare('SELECT id, url, content FROM configs ORDER BY id').all();
+  const row = rows.find(r => normUrl(r.url) === url);
+  if (row) return String(row.id);
+  for (const r of rows) {
+    const c = cachedConfig(r);
+    const i = c && c.kind === 'multi' ? c.urls.findIndex(u => normUrl(u.url) === url) : -1;
+    if (i >= 0) return `${r.id}.${i}`;
   }
-  // Details only in the log: config parse errors quote the fetched body.
-  try { await creating.get(url); }
-  catch (e) { console.error('[fongmi] adding config from sync failed:', url, e.message); throw new Error('未找到该配置，且无法添加: ' + url); }
-  repo = await find();
-  if (!repo) throw new Error('已添加配置但未找到同地址的仓库: ' + url); // e.g. a multi-repo URL
-  return repo;
+  const u = remoteUrl(url, 'config.url');
+  const sort = db.prepare('SELECT COALESCE(MAX(sort),0)+1 AS s FROM configs').get().s;
+  const { lastInsertRowid } = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,NULL,1,?,?)')
+    .run(String(cfg.name || '').trim() || u.host, url, sort, Date.now());
+  console.log('[fongmi] added config from sync:', url);
+  return String(lastInsertRowid);
 }
 
 function toFongmi(row, repoId, cid) {
@@ -90,9 +86,9 @@ async function readSmall(res, max = 64) {
 
 async function sendHistory(device, cfg, force) {
   const base = peerBase(device.ip);
-  const repo = await repoFor(cfg), uid = syncUser();
-  const rows = db.prepare('SELECT * FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated DESC').all(uid, repo.id + '|%');
-  const body = new URLSearchParams({ config: JSON.stringify(cfg), targets: JSON.stringify(rows.map(r => toFongmi(r, repo.id, Number(cfg.id) || 0))) });
+  const repoId = repoFor(cfg), uid = syncUser();
+  const rows = db.prepare('SELECT * FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated DESC').all(uid, repoId + '|%');
+  const body = new URLSearchParams({ config: JSON.stringify(cfg), targets: JSON.stringify(rows.map(r => toFongmi(r, repoId, Number(cfg.id) || 0))) });
   // No redirects (would bypass peerBase) and one error for every cause (no port scanning through us).
   let ok = false;
   try {
@@ -105,8 +101,8 @@ async function sendHistory(device, cfg, force) {
 
 // FongMi History.sync merge rule; the SQL mirrors POST /api/history in server/index.js.
 async function receiveHistory(targets, cfg, force) {
-  const repo = await repoFor(cfg), uid = syncUser();
-  const get = db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
+  const repoId = repoFor(cfg), uid = syncUser();
+  const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
   const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=excluded.vod_pic,flag=excluded.flag,ep_index=excluded.ep_index,
     ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated`);
@@ -114,13 +110,13 @@ async function receiveHistory(targets, cfg, force) {
   let n = 0;
   db.exec('BEGIN');
   try {
-    if (force) db.prepare('DELETE FROM history WHERE user_id=? AND site LIKE ?').run(uid, repo.id + '|%');
+    if (force) db.prepare('DELETE FROM history WHERE user_id=? AND site LIKE ?').run(uid, repoId + '|%');
     for (const h of targets) {
       if (!h || typeof h !== 'object') continue;
       const [siteKey, vodId] = String(h.key || '').split(SYMBOL);
       if (!siteKey || !vodId) continue;
       const c = Number(h.createTime), created = Number.isSafeInteger(c) && c > 0 ? c : Date.now(); // Infinity would pin the row
-      const site = repo.id + '|' + siteKey;
+      const site = repoId + '|' + siteKey;
       const cur = get.get(uid, site, vodId);
       if (cur && cur.updated >= created) continue;
       put.run(uid, site, vodId, String(h.vodName || ''), String(h.vodPic || ''), String(h.vodFlag || ''), 0, String(h.vodRemarks || ''), sec(h.position), sec(h.duration), created);
@@ -142,7 +138,6 @@ async function onSync(p) {
   // Validate before sending: a rejected request must not reach the peer (possibly with force).
   const targets = receive ? JSON.parse(p.get('targets') || '[]') : null;
   if (receive && !Array.isArray(targets)) throw new Error('targets 必须是数组');
-  if (send || receive) await repoFor(cfg);
   if (send) await sendHistory(JSON.parse(p.get('device')), cfg, force);
   if (receive) console.log('[fongmi] received history:', await receiveHistory(targets, cfg, force));
 }

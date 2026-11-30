@@ -18,6 +18,10 @@
     'background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");' +
     'background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}' +
     '.pbtns select{padding-left:14px}' +
+    // logo text is just "TVBox": the header row has no width to spare
+    '.logo span{display:none}' +
+    // below 1028px the one-row header cuts category tabs; the clock's 53px goes to them (upstream hides it below 761px)
+    '@media(max-width:1027px){#clock{display:none}}' +
     '.hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
@@ -52,17 +56,36 @@
 
   new MutationObserver(markSources).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
 
-  // In the ☰ menu: #navLinks cannot shrink, and on phones .pref must fit upstream's 110px slot.
+  // Admin items in the ☰ menu: #navLinks cannot shrink, and on phones .pref must fit upstream's 110px slot.
   function addButton() { // rechecked when the login dialog closes: app.js logs in without a reload
     if ($('.ext-add')) return;
     fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
       var pw = $('#pwBtn');
       if (!j.user || !j.user.is_admin || !pw || $('.ext-add')) return;
-      var item = document.createElement('a');
-      item.href = 'javascript:void 0'; item.className = 'ext-add'; item.textContent = '添加配置';
-      pw.parentNode.insertBefore(item, pw);
-      item.onclick = function () { $('#menu').classList.add('hidden'); openAdd(); };
+      [['ext-add', '添加配置', openAdd], ['ext-refresh', '刷新配置', refreshConfig]].forEach(function (d) {
+        var item = document.createElement('a');
+        item.href = 'javascript:void 0'; item.className = d[0]; item.textContent = d[1];
+        pw.parentNode.insertBefore(item, pw);
+        item.onclick = function () { $('#menu').classList.add('hidden'); d[2](); };
+      });
     }).catch(function () { });
+  }
+
+  function note(msg, ms) { // same look as app.js toast()
+    var d = document.createElement('div'); d.textContent = msg; $('#toast').appendChild(d);
+    setTimeout(function () { d.remove(); }, ms || 4000);
+    return d;
+  }
+
+  // Re-fetches the selected config (same as the admin page's 刷新), then reloads so sites and views use it.
+  function refreshConfig() {
+    var repo = $('#repoSel').value; // "" while the list loads or after it failed
+    if (!repo) { note('配置列表还在加载，请稍后再试'); return; }
+    var busy = note('刷新配置中…', 60000);
+    fetch('/api/configs/' + encodeURIComponent(repo) + '/refresh', { method: 'POST', credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { if (j.error) throw new Error(j.error); location.reload(); })
+      .catch(function (e) { busy.remove(); note('刷新失败：' + e.message); });
   }
   addButton();
   var login = $('#loginView');

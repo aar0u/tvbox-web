@@ -145,7 +145,7 @@ route('GET', '/api/play', async (req, res, u, q) => {
   const { cfg, site } = await sites.findSite(repo, key);
   const playRes = await sites.siteCall(repo, key, 'play', [flag, id, cfg.flags || []], { noCache: !!q.get('nocache') });
   const r = await play.resolve({ cfg, site, flag, id, playRes, client });
-  r.ms = Date.now() - t0;
+  r.ms = Date.now() - t0; r.siteMs = Math.round((sites.health.get(`${repo}|${key}`) || {}).avg_ms || 0); // ms is 0 on a spider-cache hit; avg_ms counts real calls only
   play.resolveCache.set(ck, r, 4 * 60e3);
   json(res, r);
 });
@@ -369,7 +369,7 @@ function imgProxy(req, res, raw, hops = 0) {
     try { ur = await netx.request(target, { headers: Object.assign({ Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' }, headers), timeout: 15000, acceptEncoding: false }); }
     catch { if (!res.headersSent) { res.writeHead(502, { 'Cache-Control': 'no-store' }); } return res.end(); }
     if (ur.statusCode >= 300 && ur.statusCode < 400 && ur.headers.location) { ur.resume(); return imgProxy(req, res, { url: new URL(ur.headers.location, target).href, headers }, hops + 1); }
-    if (ur.statusCode === 403 && !headers.Referer) { ur.resume(); return imgProxy(req, res, { url, headers: { ...headers, Referer: target.origin + '/' } }, hops + 1); } // fork: hotlink-protected hosts accept their own origin
+    if ((ur.statusCode === 403 || ur.statusCode === 418) && !headers.Referer) { ur.resume(); return imgProxy(req, res, { url, headers: { ...headers, Referer: target.origin + '/' } }, hops + 1); } // fork: hotlink-protected hosts (douban answers 418) accept their own origin
     const ok = ur.statusCode < 300;
     const hdr = { 'Cache-Control': ok ? 'private, max-age=86400' : 'no-store' };
     for (const k of ['content-type', 'content-length', 'last-modified', 'etag']) if (ur.headers[k]) hdr[k] = ur.headers[k];

@@ -154,7 +154,7 @@ function makeReq(siteHeaders) {
 
 function createContext(siteId, site) {
   const g = {
-    console: { log: DEBUG ? (...a) => console.log('[js]', ...a) : () => {}, error: DEBUG ? console.error : () => {}, warn: () => {}, info: () => {} },
+    console: { ...Object.fromEntries(Object.keys(console).map(k => [k, () => {}])), log: DEBUG ? (...a) => console.log('[js]', ...a) : () => {}, error: DEBUG ? console.error : () => {} }, // every console method exists (spider logging libraries call debug, trace, ...)
     req: makeReq(site.header),
     pdfh, pdfa,
     pd: (html, rule, base) => { const v = pdfh(html, rule); return v && !/^(ftp|magnet|thunder|ws|data):/.test(v) ? joinUrl(base || g.MY_URL || g.HOST || '', v) : v; },
@@ -173,9 +173,10 @@ function createContext(siteId, site) {
   g.globalThis = g; g.window = g; g.self = g;
   const ctx = vm.createContext(g, { name: 'spider:' + siteId });
   const modCache = new Map();
+  let catvod = null; // FongMi new JS API module (server/ext/catvod.js), one per site
   const importer = (baseUrl) => (spec) => {
     let url = spec;
-    if (spec === 'assets://js/lib/cat.js') return catShim(ctx, importer(baseUrl));
+    if (spec === 'catvod') return catvod || (catvod = require('../ext/catvod')(ctx, site.key, siteId));
     if (!/^(https?|assets):\/\//.test(spec)) url = joinUrl(baseUrl, spec);
     if (modCache.has(url)) return modCache.get(url);
     const exp = {};
@@ -184,14 +185,7 @@ function createContext(siteId, site) {
     fn.call(ctx, exp, importer(url));
     return exp;
   };
-  return { ctx, importer };
-}
-
-function catShim(ctx, imp) {
-  // FongMi cat.js equivalents built from bundled libs.
-  const cheerio = imp('assets://js/lib/cheerio.min.js');
-  imp('assets://js/lib/crypto-js.js');
-  return { load: cheerio.load, Crypto: ctx.CryptoJS, _: {}, default: {} };
+  return { ctx, importer, catvod: () => catvod };
 }
 
 function J(s) { if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch { return s; } }
@@ -204,7 +198,7 @@ async function getInstance(siteId, site) {
     const oldest = [...sites.entries()].sort((a, b) => a[1].lastUse - b[1].lastUse)[0];
     sites.delete(oldest[0]);
   }
-  let { ctx, importer } = createContext(siteId, site);
+  let { ctx, importer, catvod } = createContext(siteId, site);
   let exp;
   try { exp = importer(site.api)(site.api); }
   catch (err) {
@@ -215,17 +209,13 @@ async function getInstance(siteId, site) {
   }
   let inst;
   if (site.kind === 'drpy') inst = exp.default;
-  else if (typeof exp.__jsEvalReturn === 'function') inst = exp.__jsEvalReturn();
-  else inst = exp.default && exp.default.init ? exp.default : exp;
+  // non-drpy JS is the FongMi new API only: a default class extending Spider from "catvod" (the old cat.js API is gone)
+  else if (catvod() && typeof exp.default === 'function' && exp.default.prototype instanceof catvod().Spider) inst = catvod().adapt(new exp.default());
+  else throw new Error('JS spider must default-export a class extending Spider from "catvod" (FongMi new API)');
   if (!inst || typeof inst.init !== 'function') throw new Error('spider has no init()');
   const ext = site.ext && typeof site.ext === 'object' ? JSON.stringify(site.ext) : (site.ext || '');
-  if (site.kind === 'drpy') {
-    // drpy2 expects key global for RKEY
-    ctx.key = site.key;
-    await inst.init(ext);
-  } else {
-    await inst.init(site.kind === 'catjs' ? { skey: site.key, stype: site.type, ext: site.ext } : ext);
-  }
+  if (site.kind === 'drpy') ctx.key = site.key; // drpy2 expects key global for RKEY
+  await inst.init(ext);
   e = { ctx, inst, lastUse: Date.now() };
   sites.set(siteId, e);
   return e;
@@ -239,8 +229,11 @@ async function call(msg) {
   let r = await fn.apply(e.inst, args || []);
   r = J(r);
   if (method === 'proxy' && Array.isArray(r)) {
-    // [code, mime, body(, headers)] ; body may be string or base64 marker
-    return { code: r[0], mime: r[1], body: typeof r[2] === 'string' ? r[2] : JSON.stringify(r[2]), headers: r[3] || null };
+    // [code, mime, body(, headers)]; body is a string (or "base64:" marker) or bytes (ArrayBuffer, typed array, number array)
+    const b = r[2], ab = Object.prototype.toString.call(b) === '[object ArrayBuffer]'; // the spider's realm: instanceof fails
+    const bytes = ab || ArrayBuffer.isView(b) || Array.isArray(b);
+    const buf = !bytes ? null : ab ? Buffer.from(b) : ArrayBuffer.isView(b) ? Buffer.from(b.buffer, b.byteOffset, b.byteLength) : Buffer.from(b);
+    return { code: r[0], mime: r[1], body: bytes ? 'base64:' + buf.toString('base64') : typeof b === 'string' ? b : JSON.stringify(b), headers: r[3] || null };
   }
   return r;
 }

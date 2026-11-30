@@ -31,12 +31,10 @@ try {
   assert.equal(dev.type, 1); assert.match(dev.ip, /^http:\/\//);
   console.log('ok /device', dev.ip);
 
-  // an unknown config URL is added first (as FongMi does); one that cannot be loaded fails and adds nothing
-  let [code, msg] = await sync('mode=1', { config: JSON.stringify({ url: 'http://nope.invalid/tv' }), targets: '[]' });
-  assert.equal(code, 500); assert.match(msg, /无法添加/);
-  [code, msg] = await sync('mode=1', { config: JSON.stringify({ url: 'http://127.0.0.1:9966/cfg' }), targets: '[]' });
+  // unknown config URLs add a row (fork-history-tx.cjs covers that offline, so nothing is left here)
+  let [code, msg] = await sync('mode=1', { config: JSON.stringify({ url: 'http://127.0.0.1:9966/cfg' }), targets: '[]' });
   assert.equal(code, 500); assert.match(msg, /config\.url/);
-  console.log('ok unloadable / loopback config urls rejected');
+  console.log('ok loopback config url rejected');
 
   const now = Date.now();
   const target = { key: KEY, vodName: 'fork 同步测试', vodPic: '', vodFlag: '线路A', vodRemarks: '第03集', episodeUrl: 'u3', createTime: now, position: 754000, duration: 1440000, opening: -9223372036854775807 };

@@ -1,5 +1,5 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:#14161a;color:#e8e8ea;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-text-size-adjust:100%}
+html,body{margin:0;overflow-x:clip;background:#14161a;color:#e8e8ea;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-text-size-adjust:100%}
 a{color:#7cc4ff;text-decoration:none}
 button,select,input{font:inherit;color:inherit}
 button{background:#2f7cf6;border:0;border-radius:8px;padding:8px 14px;color:#fff;cursor:pointer}
@@ -125,7 +125,7 @@ body.has-hero:not(.scrolled) #top{background:linear-gradient(rgba(0,0,0,.65),tra
 .logo{font-size:20px;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
 .logo span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin-left:0}
 .lg-ic{font-style:normal;width:28px;height:28px;border-radius:9px;background:var(--grad);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#fff;box-shadow:0 4px 14px rgba(255,61,104,.45)}
-#topCats{gap:2px;flex:1000 1 0;min-width:178px;max-width:max-content}
+#topCats{gap:2px;flex:1000 1 0;max-width:max-content}
 #topCats a{color:rgba(255,255,255,.72);font-size:15px;padding:7px 14px;transition:color .2s,background .2s;position:relative}
 #topCats a:hover{color:#fff}
 #topCats a.on{background:none;color:#fff;font-weight:700}
@@ -390,7 +390,7 @@ button.ghost:hover,.pbtns button:hover,.btn-glass:hover{background:var(--glass2)
   #menuBtn{order:3;font-size:20px;padding:4px 2px;color:#fff}
   #topCats{order:4;flex:1 1 0;min-width:0;max-width:none;width:auto;gap:2px;margin-left:-8px}
   #topCats a{font-size:14px;padding:5px 10px}
-  .pref{order:5;font-size:0}.pref select{font-size:12px;max-width:92px;padding:3px 6px;height:28px}
+  .pref{order:5;font-size:0}#repoSel{font-size:12px;max-width:92px;padding:3px 6px;height:28px}
   #navLinks>a[data-k],#clock{display:none}
   .m-only{display:block}
   #topCats{flex-basis:calc(100% - 110px)}

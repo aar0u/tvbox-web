@@ -41,7 +41,7 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     console.log('ok 站点 page waits for the config list');
 
     // needs 2+ configs; app.js toasts only outside #/browse
-    assert.match(await page.textContent('label.pref'), /^配置/);
+    assert.equal(await page.$eval('label.pref', (l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()), '', 'picker label text is back');
     await page.evaluate(() => { location.hash = '#/history'; });
     const cur = await page.$eval('#repoSel', (s) => s.selectedIndex);
     await page.selectOption('#repoSel', { index: cur === 0 ? 1 : 0 });

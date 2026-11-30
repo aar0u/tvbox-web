@@ -44,13 +44,25 @@ delete process.env.FONGMI_USER;
     assert.equal(rows().find((r) => r.vod_id === 'a').ep_name, 'e1');
     console.log('ok merge rule and malformed entries');
 
-    // unknown config URL: added first (as FongMi does); unloadable or loopback ones fail and add nothing
+    // unknown config URL: a row is inserted without fetching (FongMi Config.find), so a dead config still receives
     const nConfigs = () => db.prepare('SELECT COUNT(*) n FROM configs').get().n;
+    const siteOf = (id) => db.prepare('SELECT site FROM history WHERE vod_id=?').get(id).site;
     const c0 = nConfigs();
-    await assert.rejects(receiveHistory([], { url: 'http://other.invalid/' }, false), /无法添加/);
+    await Promise.all([1, 2].map(() => receiveHistory([{ key: 'gone@@@y', createTime: Date.now() }], { url: 'http://other.invalid/', name: '电视配置' }, false)));
+    assert.equal(nConfigs(), c0 + 1, 'unknown config not added exactly once');
+    const nc = db.prepare('SELECT id, name, url FROM configs ORDER BY id DESC').get();
+    assert.deepEqual([nc.name, nc.url, siteOf('y')], ['电视配置', 'http://other.invalid', nc.id + '|gone']);
     await assert.rejects(receiveHistory([], { url: 'http://127.0.0.1:1/cfg' }, false), /config\.url/);
-    assert.equal(nConfigs(), c0, 'a failed sync added a config');
-    console.log('ok unloadable / loopback config urls rejected, nothing added');
+    assert.equal(nConfigs(), c0 + 1, 'a loopback config url was added');
+    console.log('ok unknown dead config added once and received; loopback refused');
+
+    // a multi-repo child matches its parent's cached copy as "<id>.<i>"
+    const mid = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,?,1,9,?)')
+      .run('m', 'http://multi.invalid/', JSON.stringify({ urls: [{ name: 'a', url: 'http://child.invalid/a' }, { name: 'b', url: 'http://child.invalid/b/' }] }), Date.now()).lastInsertRowid;
+    const c1 = nConfigs();
+    await receiveHistory([{ key: 's@@@m1', createTime: Date.now() }], { url: 'http://child.invalid/b' }, false);
+    assert.equal(siteOf('m1'), mid + '.1|s'); assert.equal(nConfigs(), c1, 'multi-repo child added as a new config');
+    console.log('ok multi-repo child maps to <id>.<i>');
 
     // force paths live here, not over HTTP against real history; the fake peer must be non-loopback
     const http = require('node:http');
@@ -58,16 +70,9 @@ delete process.env.FONGMI_USER;
     if (!host) { console.log('skip force/peer checks: no non-loopback IPv4'); }
     else {
       const { onSync } = require('../server/ext/fongmi');
-      // fake FongMi peer; GET /cfg also serves a TVBox config for the auto-add check
-      const pushed = JSON.stringify({ sites: [{ key: 's2', name: 's2', type: 1, api: 'https://example.invalid/api2' }] });
+      // fake FongMi peer; every request is recorded, so a sync that fetched its config would show up
       const peer = await new Promise((done) => {
-        const s = http.createServer((req, res) => {
-          req.resume();
-          if (req.url.startsWith('/cfg')) return res.end(pushed);
-          if (req.url.startsWith('/secret')) return res.end('SECRET-BODY-not-a-config');
-          if (req.url.startsWith('/redir')) { res.writeHead(302, { Location: 'http://127.0.0.1:1/cfg' }); return res.end(); }
-          s.hits.push(req.url); res.end('OK');
-        });
+        const s = http.createServer((req, res) => { req.resume(); s.hits.push(req.url); res.end('OK'); });
         s.hits = []; s.listen(0, host, () => done(s));
       });
       const device = JSON.stringify({ ip: `http://${host}:${peer.address().port}` });
@@ -84,21 +89,9 @@ delete process.env.FONGMI_USER;
         assert.equal(rows().length, before, 'rejected request changed local history');
         console.log('ok rejected force request: nothing sent, nothing deleted');
 
-        const newUrl = `http://${host}:${peer.address().port}/cfg/`;
-        const c1 = nConfigs();
-        await Promise.all([1, 2].map(() => receiveHistory([{ key: 's2@@@z', vodRemarks: 'p', createTime: Date.now() }], { url: newUrl, name: '电视配置' }, false)));
-        assert.equal(nConfigs(), c1 + 1, 'unknown config not added exactly once');
-        const nc = db.prepare('SELECT id, name, url FROM configs ORDER BY id DESC').get();
-        assert.equal(nc.name, '电视配置'); assert.equal(db.prepare("SELECT site FROM history WHERE vod_id='z'").get().site, nc.id + '|s2');
-        console.log('ok unknown config URL added once (concurrent syncs) and used for the rows');
-
-        // an unauthenticated caller must not reach loopback via redirect, nor read a fetched body via the error
-        const base = `http://${host}:${peer.address().port}`;
-        const c2 = nConfigs();
-        await assert.rejects(receiveHistory([], { url: base + '/redir' }, false), (e) => /无法添加/.test(e.message) && !/127\.0\.0\.1/.test(e.message));
-        await assert.rejects(receiveHistory([], { url: base + '/secret' }, false), (e) => /无法添加/.test(e.message) && !/SECRET/.test(e.message));
-        assert.equal(nConfigs(), c2, 'a rejected config was added');
-        console.log('ok config redirects to loopback refused; fetched body never echoed; nothing added');
+        await receiveHistory([{ key: 's2@@@z', createTime: Date.now() }], { url: `http://${host}:${peer.address().port}/cfg/` }, false);
+        assert.equal(peer.hits.length, 1, 'receiving for an unknown config fetched it');
+        console.log('ok unknown config: no network request at sync');
       } finally { peer.close(); }
     }
     console.log('fork history tx checks passed');

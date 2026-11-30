@@ -642,7 +642,7 @@
         var i = P.srcs.indexOf(c), on = c === cur, st = c.ok === false ? '<span class="sd bad">不可用</span>' : c.ok ? '<span class="sd d' + (c.dir || 0) + '"' + (c.dir !== 2 && proxyMap()[c.site] ? ' title="之前直连失败，20 分钟内走中转；点击这一行重试直连"' : '') + '>' + c.net + '</span>' : '<span class="sd">' + (c.busy ? '检测中…' : '未检测') + '</span>';
         var sp = on && c.bw ? fmtBw(c.bw) : c.ms ? c.ms + 'ms' : '';
         return '<div class="src' + (on ? ' on' : '') + (c.ok === false ? ' bad' : '') + '" data-i="' + i + '" title="' + esc(c.v.vod_name + (c.v.vod_remarks ? ' · ' + c.v.vod_remarks : '')) + '"><b>' + esc(c.siteName) + '</b>' +
-          (c.q ? '<em class="lr ' + resCls(c.q) + '">' + resLabel(c.q) + '</em>' : '<em class="lr none">—</em>') + '<span class="sp" title="' + (on && c.bw ? '当前下载速度' : '解析响应时间') + '">' + sp + '</span>' + st + '</div>';
+          (c.q ? '<em class="lr ' + resCls(c.q) + '">' + resLabel(c.q) + '</em>' : '<em class="lr none">—</em>') + '<span class="sp" title="' + (on && c.bw ? '当前下载速度' : '站点平均响应时间') + '">' + sp + '</span>' + st + '</div>';
       }).join('') || '<div class="muted">查找中…</div>';
       var n = list.filter(function (c) { return c.ok; }).length; $('#srcsInfo').textContent = (list.length ? n + '/' + list.length + ' 可用' : '') + (P.srcSearching ? ' · 搜索中…' : P.srcNote || ''); $('#bSwN').textContent = list.length > 1 ? list.length : '';
     }
@@ -684,7 +684,7 @@
         return (c.d ? Promise.resolve(c.d) : loadDetail(c.site, c.v.vod_id)).then(function (d) {
           c.d = d; var l = d.lines[0], ep = l && l.eps[epMatch(l.eps, epName, epIdx)]; if (!ep || !ep.url) throw new Error('no ep');
           return api('/api/play?' + playQs(c.site, l.flag, ep.url), { timeout: 10000 }).then(function (r) {
-            c.ok = true; c.ms = r.ms; c.dir = dirOf(r); c.net = modeName(r); c.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag); if (r.res) resSet(c.site, l.flag, c.q);
+            c.ok = true; c.ms = r.siteMs; c.dir = dirOf(r); c.net = modeName(r); c.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag); if (r.res) resSet(c.site, l.flag, c.q);
           });
         }).catch(function () { c.ok = false; }).then(function () { c.busy = false; });
       }
@@ -816,7 +816,7 @@
         var gq = src.res ? resQ(src.res.w, src.res.h) : resGet(P.site, line.flag);
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
-        var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.ms; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
+        var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         if (!P.probedLines) { P.probedLines = 1; setTimeout(function () { if (!P.destroyed) { probeLines(); probeSrcs(); } }, 8000); }
         $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
         msg('加载视频…');
@@ -1019,7 +1019,7 @@
               var l = d.lines && d.lines[0], ep = l && l.eps[0];
               if (!ep || !ep.url) { g.done = true; return maybe(); }
               api('/api/play?' + playQs(c.site, l.flag, ep.url), { timeout: 6000 }).then(function (r) {
-                g.ok = true; g.ms = r.ms; g.dir = dirOf(r); g.net = modeName(r); g.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag);
+                g.ok = true; g.ms = r.siteMs; g.dir = dirOf(r); g.net = modeName(r); g.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag);
                 if (r.res) resSet(c.site, l.flag, g.q);
                 c.ok = true; c.ms = g.ms; c.dir = g.dir; c.net = g.net; c.q = g.q;
               }).catch(function () { g.ok = false; c.ok = false; }).then(function () { g.done = true; af('正在比较清晰度…'); maybe(); });
@@ -1040,7 +1040,7 @@
     $('#menuUser').textContent = state.user ? '当前用户：' + state.user.username : '';
     var hp = parseHash().path, fast = hp === '/' || hp === '/home' || hp === '/cat' || hp === '';
     if (fast) route(); // douban home/category don't need the repo list
-    (state.ready = loadRepos().catch(function (e) { toast(e.message); })).then(function () { if (!fast) route(); });
+    (state.ready = loadRepos().catch(function (e) { toast(e.message); $('#repoSel').innerHTML = '<option value="">加载失败</option>'; })).then(function () { if (!fast) route(); });
   }
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.addEventListener('hashchange', function () {
