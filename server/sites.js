@@ -14,8 +14,8 @@ const STALE_METHODS = new Set(['home', 'category', 'detail', 'search']);
 const TTL = { home: 30 * 60e3, homeVod: 30 * 60e3, category: 10 * 60e3, detail: 15 * 60e3, search: 10 * 60e3, play: 5 * 60e3 };
 const { getSetting } = require('./db');
 // spider-runtime (Android jar spiders) location: admin setting overrides env
-// settings left over from the old 3-container layout (http://tvbox-spider:9978) fall back to the bundled runtime
-function runtimeUrl() { let u = getSetting('spider_runtime_url') || ''; if (/\/\/tvbox-spider[:/]/.test(u)) u = ''; return (u || process.env.SPIDER_RUNTIME || '').replace(/\/+$/, ''); }
+// settings left over from the old 3-container layout (http://tvbox-spider:9978) or the old local port 9978 (now the FongMi API) fall back to the bundled runtime
+function runtimeUrl() { let u = getSetting('spider_runtime_url') || ''; if (/\/\/(tvbox-spider[:/]|(127\.0\.0\.1|localhost):9978\b)/.test(u)) u = ''; return (u || process.env.SPIDER_RUNTIME || '').replace(/\/+$/, ''); }
 function runtimeToken() { return getSetting('spider_runtime_token') || process.env.SPIDER_RUNTIME_TOKEN || ''; }
 
 // ---------------- health ----------------
@@ -193,6 +193,8 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
   let list = cfg.sites.filter(s => s.searchable !== 0 && supported(s));
   if (only) list = list.filter(s => only.includes(s.key));
   const alive = list.filter(s => !isDead(`${repoId}|${s.key}`));
+  // recently dead sites are not called, but their last good answer (12h stale cache) still counts
+  for (const s of list) if (!alive.includes(s)) { const old = loadStale(`${repoId}|${s.key}|search|${JSON.stringify([wd, false, 1])}`); if (old && old.list && old.list.length) onResult({ site: s.key, siteName: s.name, ms: 0, list: old.list, stale: true }); }
   alive.sort((a, b) => speedScore(`${repoId}|${a.key}`) - speedScore(`${repoId}|${b.key}`));
   let idx = 0;
   const worker = async () => {

@@ -16,6 +16,7 @@ services:
     restart: unless-stopped
     ports:
       - "8686:8686"
+      - "9978:9978"   # FongMi-compatible API (server/ext/fongmi.js)
     volumes:
       - /opt/docker-data/tvbox-web:/data
     shm_size: 128m

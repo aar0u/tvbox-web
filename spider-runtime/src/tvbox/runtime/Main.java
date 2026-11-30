@@ -131,7 +131,8 @@ public class Main {
       if (r == null) { send(ex, 404, "text/plain", "no proxy".getBytes()); return; }
       int code = r[0] instanceof Number ? ((Number) r[0]).intValue() : 200;
       String mime = r[1] == null ? "application/octet-stream" : r[1].toString();
-      if (r.length > 3 && r[3] instanceof Map) for (Object o : ((Map<?, ?>) r[3]).entrySet()) { Map.Entry<?, ?> e = (Map.Entry<?, ?>) o; ex.getResponseHeaders().add(String.valueOf(e.getKey()), String.valueOf(e.getValue())); }
+      // jars pass the origin's framing headers through; we frame the body ourselves, and Content-Length beside chunked is rejected by Node
+      if (r.length > 3 && r[3] instanceof Map) for (Object o : ((Map<?, ?>) r[3]).entrySet()) { Map.Entry<?, ?> e = (Map.Entry<?, ?>) o; String k = String.valueOf(e.getKey()); if (!k.matches("(?i)content-length|transfer-encoding|connection")) ex.getResponseHeaders().add(k, String.valueOf(e.getValue())); }
       ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
       Object body = r[2];
       if (code == 302 || code == 301) { if (body != null && !ex.getResponseHeaders().containsKey("Location")) ex.getResponseHeaders().set("Location", body.toString()); send(ex, code, mime, new byte[0]); return; }

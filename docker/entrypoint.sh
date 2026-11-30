@@ -7,7 +7,7 @@ asapp() { $DROP "$@"; }
 keep() { name=$1; shift; while :; do "$@"; echo "[$name] exited ($?), restarting in 3s"; sleep 3; done; }
 
 if [ "$ENABLE_SPIDER" != 0 ]; then
-  ( cd /app/spider && keep spider asapp env LD_LIBRARY_PATH=/app/android-libs DATA_DIR=/data/spider PORT=9978 \
+  ( cd /app/spider && keep spider asapp env LD_LIBRARY_PATH=/app/android-libs DATA_DIR=/data/spider PORT=9966 \
       IDLE_UNLOAD_MIN="$IDLE_UNLOAD_MIN" CALL_TIMEOUT_S="$CALL_TIMEOUT_S" RUNTIME_TOKEN="$RUNTIME_TOKEN" \
       /opt/java/openjdk/bin/java $JAVA_OPTS -cp "/app/spider/spider-runtime.jar:/app/spider/lib/*" tvbox.runtime.Main ) &
 else export SPIDER_RUNTIME=; fi

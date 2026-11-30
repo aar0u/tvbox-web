@@ -125,12 +125,12 @@ body.has-hero:not(.scrolled) #top{background:linear-gradient(rgba(0,0,0,.65),tra
 .logo{font-size:20px;letter-spacing:.02em;display:flex;align-items:center;gap:8px}
 .logo span{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin-left:0}
 .lg-ic{font-style:normal;width:28px;height:28px;border-radius:9px;background:var(--grad);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#fff;box-shadow:0 4px 14px rgba(255,61,104,.45)}
-#topCats{gap:2px}
+#topCats{gap:2px;flex:1000 1 0;min-width:178px;max-width:max-content}
 #topCats a{color:rgba(255,255,255,.72);font-size:15px;padding:7px 14px;transition:color .2s,background .2s;position:relative}
 #topCats a:hover{color:#fff}
 #topCats a.on{background:none;color:#fff;font-weight:700}
 #topCats a.on:after{content:"";position:absolute;left:30%;right:30%;bottom:1px;height:3px;border-radius:3px;background:var(--grad)}
-#searchForm{max-width:420px;margin-left:auto}
+#searchForm{max-width:420px;margin-left:auto;flex-basis:0}
 #searchForm input{border-radius:999px 0 0 999px;background:rgba(255,255,255,.08);border-right:0;padding-left:16px}
 #searchForm button{border-radius:0 999px 999px 0;box-shadow:none;padding:8px 16px}
 #navLinks{align-items:center;gap:16px}
@@ -388,7 +388,7 @@ button.ghost:hover,.pbtns button:hover,.btn-glass:hover{background:var(--glass2)
   #searchForm input{height:36px;padding:0 12px;font-size:14px}
   #searchForm button{height:36px;width:42px;padding:0}
   #menuBtn{order:3;font-size:20px;padding:4px 2px;color:#fff}
-  #topCats{order:4;flex:1 1 0;min-width:0;width:auto;gap:2px;margin-left:-8px}
+  #topCats{order:4;flex:1 1 0;min-width:0;max-width:none;width:auto;gap:2px;margin-left:-8px}
   #topCats a{font-size:14px;padding:5px 10px}
   .pref{order:5;font-size:0}.pref select{font-size:12px;max-width:92px;padding:3px 6px;height:28px}
   #navLinks>a[data-k],#clock{display:none}
@@ -429,7 +429,7 @@ button.ghost:hover,.pbtns button:hover,.btn-glass:hover{background:var(--glass2)
 /* sliding nav indicator */
 #topCats{position:relative}
 #topCats a{z-index:1}
-#topCats a.on:after,#topCats a:hover:after{display:none}
+#topCats a:after{display:none}
 #topCats .ind{position:absolute;left:0;top:50%;height:32px;margin-top:-16px;border-radius:999px;background:rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 14px rgba(0,0,0,.25);transition:transform .5s cubic-bezier(.34,1.4,.5,1),width .5s cubic-bezier(.34,1.4,.5,1),opacity .3s;pointer-events:none;z-index:0}
 #topCats .ind:after{content:"";position:absolute;left:30%;right:30%;bottom:2px;height:3px;border-radius:3px;background:var(--grad);box-shadow:0 0 10px rgba(255,61,104,.8)}
 @media(max-width:760px){#topCats .ind{height:28px;margin-top:-14px}}

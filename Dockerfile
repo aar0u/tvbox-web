@@ -14,6 +14,11 @@ RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi 
 FROM ${REG}ibm-semeru-runtimes:open-17-jre AS jre
 RUN rm -rf /opt/java/openjdk/legal /opt/java/openjdk/man /opt/java/openjdk/lib/src.zip /opt/java/openjdk/lib/J9TraceFormat.dat
 
+# fork: build the runtime jar from spider-runtime/src, so it always matches the source (the tracked jar is upstream's)
+FROM ${REG}ibm-semeru-runtimes:open-17-jdk AS runtime
+COPY spider-runtime /runtime
+RUN sh /runtime/build.sh
+
 FROM ${REG}debian:bookworm-slim
 ARG APT_MIRROR=
 ARG WITH_BROWSER=1
@@ -37,7 +42,7 @@ RUN mkdir -p /app/android-libs && for d in /lib/aarch64-linux-gnu /lib/x86_64-li
  && if [ -f /tmp/android-shim/$a/libc.so ]; then rm -f /app/android-libs/libc.so; cp /tmp/android-shim/$a/libc.so /app/android-libs/libc.so; fi; rm -rf /tmp/android-shim
 WORKDIR /app
 COPY spider-runtime/lib ./spider/lib
-COPY spider-runtime/build/spider-runtime.jar ./spider/spider-runtime.jar
+COPY --from=runtime /runtime/build/spider-runtime.jar ./spider/spider-runtime.jar
 COPY --from=node /sniffer/node_modules ./sniffer/node_modules
 COPY sniffer/sniffer.js ./sniffer/
 COPY server ./server
@@ -47,12 +52,12 @@ COPY docker/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh && mkdir -p /system/bin && ln -sf /bin/sh /system/bin/sh  # spiders exec helper binaries via /system/bin/sh
 ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 NODE_ENV=production DATA_DIR=/data PORT=8686 TZ=Asia/Shanghai \
     NODE_TLS_REJECT_UNAUTHORIZED=0 JS_WORKERS=2 SEARCH_CONCURRENCY=5 \
-    SPIDER_RUNTIME=http://127.0.0.1:9978 SNIFFER_URL=http://127.0.0.1:9980 \
+    SPIDER_RUNTIME=http://127.0.0.1:9966 SNIFFER_URL=http://127.0.0.1:9980 \
     ENABLE_SPIDER=1 ENABLE_SNIFFER=1 \
     CHROMIUM_PATH=/usr/bin/chromium IDLE_CLOSE_S=120 MAX_PAGES=2 \
     IDLE_UNLOAD_MIN=10 CALL_TIMEOUT_S=40 \
     JAVA_OPTS="-Xmx320m -Xdump:none -Xdump:exit:events=systhrow,filter=java/lang/OutOfMemoryError -Xms16m -Xss320k -Xtune:virtualized -XX:+IdleTuningGcOnIdle -XX:+IdleTuningCompactOnIdle -XX:IdleTuningMinIdleWaitTime=60 -Xshareclasses:name=tvbox,cacheDir=/data/spider/scc,nonfatal -Xscmx40m -Dfile.encoding=UTF-8"
-EXPOSE 8686
+EXPOSE 8686 9978
 VOLUME ["/data"]
 HEALTHCHECK --interval=60s --timeout=5s --retries=3 CMD wget -q -O- http://127.0.0.1:8686/healthz || exit 1
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/entrypoint.sh"]

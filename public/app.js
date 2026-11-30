@@ -3,7 +3,7 @@
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var app = $('#app');
-  var state = { user: null, repo: localStorage.getItem('repo') || '', repos: [], sites: [], siteMap: {} };
+  var state = { user: null, repo: localStorage.getItem('repo') || '', repos: [], sites: [], siteMap: {}, ready: Promise.resolve() };
   var UA = navigator.userAgent;
   var IS_IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
 
@@ -115,7 +115,7 @@
   }
   $('#repoSel').onchange = function () {
     state.repo = this.value; localStorage.setItem('repo', state.repo);
-    loadSites().then(function () { var p = parseHash().path; if (p === '/browse') go('/browse', { t: Date.now() }); else toast('首选源：' + (state.repos.filter(function (r) { return r.id === state.repo; })[0] || {}).name); });
+    loadSites().then(function () { var p = parseHash().path; if (p === '/browse') go('/browse', { t: Date.now() }); else toast('配置：' + (state.repos.filter(function (r) { return r.id === state.repo; })[0] || {}).name); });
   };
   $('#searchForm').addEventListener('submit', function (e) {
     e.preventDefault(); var wd = $('#searchInput').value.trim(); if (wd) go('/search', { wd: wd, t: Date.now() });
@@ -155,7 +155,7 @@
     if (h.path === '/detail') return viewDetail(h.q);
     if (h.path === '/history') return viewHistory();
     if (h.path === '/fav') return viewFav();
-    if (h.path === '/browse') return viewHome(h.q);
+    if (h.path === '/browse') return state.ready.then(function () { if (parseHash().path === '/browse') viewHome(h.q); });
     if (h.path === '/cat') return viewCat(h.q);
     return viewTvHome();
   }
@@ -425,17 +425,17 @@
     app.innerHTML = '<div class="bar"><b>搜索：' + esc(wd) + '</b><span class="muted" id="sstat">搜索中…</span><label class="muted" style="margin-left:auto"><input type="checkbox" id="exact"> 只看完全匹配</label></div><div class="tabs" id="stabs"><span class="tab on" data-s="">全部</span></div><div class="grid" id="grid"></div>';
     var grid = $('#grid'); bindCards(grid);
     var n = 0, sitesDone = 0, all = [], filt = '';
-    function render() {
-      var exact = $('#exact').checked, nt = normTitle(wd);
-      grid.innerHTML = all.filter(function (x) { return (!filt || x.site === filt) && (!exact || normTitle(x.v.vod_name) === nt); })
-        .map(function (x) { return vodCard(x.v, x.site, x.siteName); }).join('') || '<div class="empty">暂无结果</div>';
-    }
+    function shown(x) { return (!filt || x.site === filt) && (!$('#exact').checked || normTitle(x.v.vod_name) === normTitle(wd)); }
+    function cards(xs) { return xs.filter(shown).map(function (x) { return vodCard(x.v, x.site, x.siteName); }).join(''); }
+    function render() { grid.innerHTML = cards(all) || '<div class="empty">暂无结果</div>'; }
+    // streamed results are appended: rewriting the grid reloaded every poster and replayed the reveal animation (flicker)
+    function append(xs) { var h = cards(xs); if (!h) return; var e = grid.querySelector('.empty'); if (e) e.remove(); grid.insertAdjacentHTML('beforeend', h); }
     var es = streamSearch(wd, function (r) {
       sitesDone++;
       if (r.list && r.list.length) {
-        r.list.forEach(function (v) { all.push({ v: v, site: r.site, siteName: r.siteName }); n++; });
+        var add = r.list.map(function (v) { return { v: v, site: r.site, siteName: r.siteName }; }); all = all.concat(add); n += add.length;
         $('#stabs').insertAdjacentHTML('beforeend', '<span class="tab" data-s="' + esc(r.site) + '">' + esc(r.siteName) + ' ' + r.list.length + '</span>');
-        render();
+        append(add);
       }
       $('#sstat').textContent = '已搜索 ' + sitesDone + ' 个站点，' + n + ' 条结果';
     }, function (sum) {
@@ -521,7 +521,7 @@
       '<div class="pbtns"><button id="bPrev">上一集</button><button id="bNext">下一集</button><button id="bSwitch">换源 <em id="bSwN"></em></button><button id="bFav">☆ 收藏</button><button id="bFs">全屏</button><select id="bRate"><option value="1">1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option><option value="0.75">0.75x</option></select></div>' +
       '<div class="srcpop hidden" id="srcPop"><div class="sec"><span>选择片源</span><span class="muted" id="srcsInfo"></span><a href="javascript:void 0" id="srcClose">收起</a></div><div class="srcs" id="srcs"><div class="muted">查找中…</div></div></div>' +
       '<div class="epbox"><div class="sec"><span>选集</span><a href="javascript:void 0" id="rev">倒序</a></div><div class="eps" id="eps"><div class="muted">加载中…</div></div></div>' +
-      '<div class="hidden"><span id="linesHd"></span><span id="lineInfo"></span><div id="lines"></div></div></div>' +
+      '<div class="epbox"><div class="sec"><span>线路</span><span class="muted" id="lineInfo"></span></div><div class="tabs" id="lines"></div></div></div>' +
       '<div class="side"><div class="info" id="info"><h1>' + esc(q.name || '加载中…') + '</h1></div></div></div>';
     var video = $('#vd'), pl = $('#pl');
     function msg(t) { var m = $('#pmsg'); if (!t) m.classList.add('hidden'); else { m.textContent = t; m.classList.remove('hidden'); } }
@@ -593,7 +593,7 @@
       var line = P.lines[P.li] || {}, b = $('#qb'); if (!b) return;
       $('#qbSite').textContent = siteName(P.site) + (line.flag && line.flag !== '-' ? ' · ' + line.flag : '');
       if (provisional !== undefined) setRes(provisional, true);
-      if (src) $('#qbNet').textContent = (src.mode === 'direct' ? '直连片源' : src.mode === 'local' ? '本地' : src.mode === 'proxy-m3u8' && !src.sp ? '中转索引' : '中转') + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
+      if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
       $('#qbNet').title = src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
       b.classList.remove('hidden', 'mini'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
       clearTimeout(qbT); qbT = setTimeout(function () { b.classList.add('mini'); }, 6000);
@@ -629,7 +629,8 @@
       if (!c && P.vod) { c = { site: P.site, siteName: siteName(P.site), v: { vod_id: P.id, vod_name: P.vod.vod_name }, s: 100 }; P.srcs.push(c); }
       return c;
     }
-    function dirOf(r) { return r.mode === 'direct' ? 2 : (r.mode === 'proxy-m3u8' && !r.sp) || r.mode === 'local' ? 1 : 0; }
+    function dirOf(r) { return r.mode === 'direct' ? 2 : r.mode === 'proxy-m3u8' && !r.sp ? 1 : 0; }
+    function modeName(r) { return r.mode === 'local' ? '本地' : ['中转', '中转索引', '直连'][dirOf(r)]; }
     function srcTier(q) { return !q ? 1 : q >= (DEV.mobile ? 680 : 980) ? 2 : 0; }
     function fmtBw(b) { return b >= 1e6 ? (b / 8e6).toFixed(1) + ' MB/s' : Math.round(b / 8e3) + ' KB/s'; }
     function renderSrcs() {
@@ -638,12 +639,12 @@
         return (b === cur) - (a === cur) || ((b.ok === true) - (a.ok === true)) || ((a.ok === false) - (b.ok === false)) || ((b.dir || 0) - (a.dir || 0)) || (srcTier(b.q) - srcTier(a.q)) || ((a.ms || 9e9) - (b.ms || 9e9));
       });
       box.innerHTML = list.map(function (c) {
-        var i = P.srcs.indexOf(c), on = c === cur, st = c.ok === false ? '<span class="sd bad">不可用</span>' : c.ok ? '<span class="sd d' + (c.dir || 0) + '"' + (c.dir !== 2 && proxyMap()[c.site] ? ' title="之前直连失败，20 分钟内走中转；点击这一行重试直连"' : '') + '>' + (c.dir === 2 ? '直连' : c.dir === 1 ? '中转索引' : '中转') + '</span>' : '<span class="sd">' + (c.busy ? '检测中…' : '未检测') + '</span>';
+        var i = P.srcs.indexOf(c), on = c === cur, st = c.ok === false ? '<span class="sd bad">不可用</span>' : c.ok ? '<span class="sd d' + (c.dir || 0) + '"' + (c.dir !== 2 && proxyMap()[c.site] ? ' title="之前直连失败，20 分钟内走中转；点击这一行重试直连"' : '') + '>' + c.net + '</span>' : '<span class="sd">' + (c.busy ? '检测中…' : '未检测') + '</span>';
         var sp = on && c.bw ? fmtBw(c.bw) : c.ms ? c.ms + 'ms' : '';
         return '<div class="src' + (on ? ' on' : '') + (c.ok === false ? ' bad' : '') + '" data-i="' + i + '" title="' + esc(c.v.vod_name + (c.v.vod_remarks ? ' · ' + c.v.vod_remarks : '')) + '"><b>' + esc(c.siteName) + '</b>' +
           (c.q ? '<em class="lr ' + resCls(c.q) + '">' + resLabel(c.q) + '</em>' : '<em class="lr none">—</em>') + '<span class="sp" title="' + (on && c.bw ? '当前下载速度' : '解析响应时间') + '">' + sp + '</span>' + st + '</div>';
       }).join('') || '<div class="muted">查找中…</div>';
-      var n = list.filter(function (c) { return c.ok; }).length; $('#srcsInfo').textContent = list.length ? n + '/' + list.length + ' 可用' : ''; $('#bSwN').textContent = list.length > 1 ? list.length : '';
+      var n = list.filter(function (c) { return c.ok; }).length; $('#srcsInfo').textContent = (list.length ? n + '/' + list.length + ' 可用' : '') + (P.srcSearching ? ' · 搜索中…' : P.srcNote || ''); $('#bSwN').textContent = list.length > 1 ? list.length : '';
     }
     $('#srcs').onclick = function (e) {
       var t = e.target.closest('.src'); if (!t) return; var c = P.srcs[+t.getAttribute('data-i')]; if (!c) return;
@@ -661,9 +662,11 @@
     // live download speed of the playing source (hls.js bandwidth estimate)
     var bwT = setInterval(function () { if (P.destroyed) return clearInterval(bwT); var c = srcCur(); if (c && P.hls && P.hls.bandwidthEstimate > 0 && !video.paused) { c.bw = P.hls.bandwidthEstimate; var r = $('#srcs .src.on .sp'); if (r) { r.textContent = fmtBw(c.bw); r.title = '当前下载速度'; } } }, 4000);
     // background: find every source of this title and test each one (same episode), so the list fills in while you watch
+    // reruns on every 换源 open: sites that missed the first search get another chance, failed or other-episode results are retested
     function probeSrcs() {
-      if (P.srcProbed || !P.vod) return; P.srcProbed = 1;
-      var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), queue = [], running = 0;
+      if (P.srcSearching || !P.vod) return; P.srcSearching = 1; P.srcRunning = P.srcRunning || 0;
+      var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), epNow = curEpName();
+      P.srcs.forEach(function (c) { if (c !== srcCur() && !c.busy && (c.ok === false || c.ep !== epNow)) c.ok = undefined; });
       function add(site, siteName_, v, ms) {
         if (normTitle(v.vod_name) !== nt || srcFind(site, v.vod_id)) return;
         var vy = String(v.vod_year || '').slice(0, 4); if (year && vy && vy !== year) return;
@@ -671,22 +674,24 @@
       }
       function pump() {
         if (P.destroyed) return;
-        while (running < 3) {
+        while (P.srcRunning < 3) {
           var c = P.srcs.filter(function (x) { return x.s >= 100 && x.ok === undefined && !x.busy && x !== srcCur(); })[0]; if (!c) return;
-          running++; c.busy = true; renderSrcs(); test(c).then(function () { running--; renderSrcs(); pump(); });
+          P.srcRunning++; c.busy = true; renderSrcs(); test(c).then(function () { P.srcRunning--; renderSrcs(); pump(); });
         }
       }
       function test(c) {
-        var epName = curEpName(), epIdx = P.ei;
+        var epName = curEpName(), epIdx = P.ei; c.ep = epName;
         return (c.d ? Promise.resolve(c.d) : loadDetail(c.site, c.v.vod_id)).then(function (d) {
           c.d = d; var l = d.lines[0], ep = l && l.eps[epMatch(l.eps, epName, epIdx)]; if (!ep || !ep.url) throw new Error('no ep');
-          var t0 = Date.now();
           return api('/api/play?' + playQs(c.site, l.flag, ep.url), { timeout: 10000 }).then(function (r) {
-            c.ok = true; c.ms = Date.now() - t0; c.dir = dirOf(r); c.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag); if (r.res) resSet(c.site, l.flag, c.q);
+            c.ok = true; c.ms = r.ms; c.dir = dirOf(r); c.net = modeName(r); c.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag); if (r.res) resSet(c.site, l.flag, c.q);
           });
         }).catch(function () { c.ok = false; }).then(function () { c.busy = false; });
       }
-      var es = streamSearch(name, function (r) { (r.list || []).forEach(function (v) { add(r.site, r.siteName, v, r.ms); }); renderSrcs(); pump(); }, function () { pump(); }, P.repo);
+      var errs = 0; renderSrcs();
+      var es = streamSearch(name, function (r) { if (r.error) errs++; (r.list || []).forEach(function (v) { add(r.site, r.siteName, v, r.ms); }); renderSrcs(); pump(); }, function (sum) {
+        P.srcSearching = 0; P.srcNote = (errs ? ' · ' + errs + ' 个站点超时或出错' : '') + (sum && sum.skipped ? ' · 跳过 ' + sum.skipped + ' 个近期失效站点' : ''); renderSrcs(); pump();
+      }, P.repo);
       var old = cleanup; cleanup = function () { es.close(); old && old(); };
       pump();
     }
@@ -806,15 +811,14 @@
       var token = ++P.playToken;
       msg('解析中…'); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
-      var t0 = Date.now();
       return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy), { timeout: 50000 }).then(function (src) {
         if (token !== P.playToken) return;
         var gq = src.res ? resQ(src.res.w, src.res.h) : resGet(P.site, line.flag);
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
-        var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.ms = Date.now() - t0; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
+        var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.ms; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         if (!P.probedLines) { P.probedLines = 1; setTimeout(function () { if (!P.destroyed) { probeLines(); probeSrcs(); } }, 8000); }
-        $('#lineInfo').textContent = [src.mode === 'direct' ? '直连' : src.mode === 'proxy-m3u8' ? '代理索引' : src.mode === 'proxy' ? '代理' : src.mode === 'sniff' ? '嗅探' : '', (Date.now() - t0) + 'ms'].filter(Boolean).join(' · ');
+        $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
         msg('加载视频…');
         attach(src, startAt, token);
       }).catch(function (e) { if (token === P.playToken) onFail(e.message); });
@@ -886,7 +890,7 @@
     }
 
     // manual source switch panel
-    $('#bSwitch').onclick = function () { var p = $('#srcPop'), open = p.classList.toggle('hidden') === false; this.classList.toggle('on', open); if (open) { renderSrcs(); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
+    $('#bSwitch').onclick = function () { var p = $('#srcPop'), open = p.classList.toggle('hidden') === false; this.classList.toggle('on', open); if (open) { renderSrcs(); probeSrcs(); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
     $('#srcClose').onclick = function () { $('#srcPop').classList.add('hidden'); $('#bSwitch').classList.remove('on'); };
     var oldSwitchPanel = function () { // replaced by the sources list (user 2026-11-03); kept unused
       var panel = $('#srcPanel');
@@ -984,7 +988,7 @@
             racing = false;
             if (relayed.length && (done || rounds >= 3)) { pickRelayed(); return; } // no direct source anywhere: fall back to the NAS-relayed best
             if (done && q.hsite && q.hid) { go('/detail', { repo: P.repo, site: q.hsite, id: q.hid, name: name, pic: q.pic || '' }); return; } // title not found by search: open the saved source
-            if (done) { msg('没有找到可播放的片源'); af('在「' + repoName + '」里没有找到「' + name + '」，可以换一个首选源或手动搜索。'); $('#eps').innerHTML = '<div class="empty"><a href="#/search?' + qs({ wd: name }) + '">手动搜索「' + esc(name) + '」</a></div>'; }
+            if (done) { msg('没有找到可播放的片源'); af('在「' + repoName + '」里没有找到「' + name + '」，可以换一个配置或手动搜索。'); $('#eps').innerHTML = '<div class="empty"><a href="#/search?' + qs({ wd: name }) + '">手动搜索「' + esc(name) + '」</a></div>'; }
             return;
           }
           af('正在比较 ' + batch.map(function (c) { return c.siteName; }).join('、') + ' …');
@@ -1014,11 +1018,10 @@
               if (!timer) timer = setTimeout(finish, 4000);
               var l = d.lines && d.lines[0], ep = l && l.eps[0];
               if (!ep || !ep.url) { g.done = true; return maybe(); }
-              var t0 = Date.now();
               api('/api/play?' + playQs(c.site, l.flag, ep.url), { timeout: 6000 }).then(function (r) {
-                g.ok = true; g.ms = Date.now() - t0; g.dir = r.mode === 'direct' ? 2 : (r.mode === 'proxy-m3u8' && !r.sp) || r.mode === 'local' ? 1 : 0; g.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag);
+                g.ok = true; g.ms = r.ms; g.dir = dirOf(r); g.net = modeName(r); g.q = r.res ? resQ(r.res.w, r.res.h) : resGet(c.site, l.flag);
                 if (r.res) resSet(c.site, l.flag, g.q);
-                c.ok = true; c.ms = g.ms; c.dir = g.dir; c.q = g.q;
+                c.ok = true; c.ms = g.ms; c.dir = g.dir; c.net = g.net; c.q = g.q;
               }).catch(function () { g.ok = false; c.ok = false; }).then(function () { g.done = true; af('正在比较清晰度…'); maybe(); });
             }).catch(function () { }).then(function () { pend--; maybe(); });
           });
@@ -1037,7 +1040,7 @@
     $('#menuUser').textContent = state.user ? '当前用户：' + state.user.username : '';
     var hp = parseHash().path, fast = hp === '/' || hp === '/home' || hp === '/cat' || hp === '';
     if (fast) route(); // douban home/category don't need the repo list
-    loadRepos().catch(function (e) { toast(e.message); }).then(function () { if (!fast) route(); });
+    (state.ready = loadRepos().catch(function (e) { toast(e.message); })).then(function () { if (!fast) route(); });
   }
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.addEventListener('hashchange', function () {

@@ -330,11 +330,11 @@ function jarProxy(req, res, rest) {
     const ct = ur.headers['content-type'] || '';
     const hdr = { 'Access-Control-Allow-Origin': '*' };
     for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'location']) if (ur.headers[k]) hdr[k] = ur.headers[k];
-    if (hdr.location) hdr.location = hdr.location.replace(/^https?:\/\/(127\.0\.0\.1|localhost):99(?:78|75)\//, '/jp/');
+    if (hdr.location) hdr.location = require('./ext/jp').toJp(hdr.location);
     if (/mpegurl/i.test(ct)) {
       // rewrite nested local-proxy links inside playlists
       const chunks = []; ur.on('data', c => chunks.push(c)); ur.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf8').replace(/https?:\/\/(127\.0\.0\.1|localhost):99(?:78|75)\//g, '/jp/');
+        const body = require('./ext/jp').toJp(Buffer.concat(chunks).toString('utf8'), true);
         delete hdr['content-length']; res.writeHead(ur.statusCode, hdr); res.end(body);
       });
       return;
@@ -369,6 +369,7 @@ function imgProxy(req, res, raw, hops = 0) {
     try { ur = await netx.request(target, { headers: Object.assign({ Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' }, headers), timeout: 15000, acceptEncoding: false }); }
     catch { if (!res.headersSent) { res.writeHead(502, { 'Cache-Control': 'no-store' }); } return res.end(); }
     if (ur.statusCode >= 300 && ur.statusCode < 400 && ur.headers.location) { ur.resume(); return imgProxy(req, res, { url: new URL(ur.headers.location, target).href, headers }, hops + 1); }
+    if (ur.statusCode === 403 && !headers.Referer) { ur.resume(); return imgProxy(req, res, { url, headers: { ...headers, Referer: target.origin + '/' } }, hops + 1); } // fork: hotlink-protected hosts accept their own origin
     const ok = ur.statusCode < 300;
     const hdr = { 'Cache-Control': ok ? 'private, max-age=86400' : 'no-store' };
     for (const k of ['content-type', 'content-length', 'last-modified', 'etag']) if (ur.headers[k]) hdr[k] = ur.headers[k];
@@ -425,6 +426,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 server.keepAliveTimeout = 65000;
+require('./ext').register({ route, json, readBody, jarProxy }); // fork extensions (server/ext)
 server.listen(PORT, () => {
   console.log(`TVBox Web listening on :${PORT}`);
   console.log(`Admin page: /${adminPath}`);

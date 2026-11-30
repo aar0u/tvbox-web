@@ -64,10 +64,11 @@ function decodeConfigText(buf) {
     const d = tryB64(after);
     if (d) return d;
   }
-  const b = tryB64(trimmed);
-  if (b) return b;
+  // AES ("2423..." hex) before base64: hex is valid base64 too, and its garbage decode can pass tryB64's "{" check
   const a = tryAes(trimmed);
   if (a) return a;
+  const b = tryB64(trimmed);
+  if (b) return b;
   // JSON appended after binary (no marker)
   const i = utf.search(/\{\s*"(spider|sites|urls|storeHouse|lives|wallpaper)"/);
   if (i >= 0) return utf.slice(i);
