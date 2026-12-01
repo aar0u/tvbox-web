@@ -11,7 +11,7 @@ delete process.env.FONGMI_USER;
 (async () => {
   try {
     const { db } = require('../server/db');
-    const { receiveHistory } = require('../server/ext/fongmi');
+    const { onSync, receiveHistory } = require('../server/ext/fongmi');
     const URL_ = 'http://fork-test.invalid/tv';
     db.prepare('INSERT INTO users(username,pw,is_admin,created) VALUES(?,?,1,?)').run('admin', 'x', Date.now());
     const cid = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,?,1,1,?)')
@@ -24,6 +24,16 @@ delete process.env.FONGMI_USER;
     assert.equal(rows()[0].vod_id, 'a');
     assert.equal(db.prepare('SELECT site FROM history').get().site, cid + '|s');
     console.log('ok receive maps key to <configId>|site');
+
+    const pull = (config) => onSync(new URLSearchParams({ type: 'history', mode: '2', device: '{', force: 'true', config: JSON.stringify(config) }));
+    const exported = await pull(cfg);
+    assert.deepEqual(exported.config, cfg);
+    assert.deepEqual(exported.targets.map((r) => [r.key, r.vodRemarks]), [['s@@@a@@@0', 'e1']]);
+    const unknown = { url: 'http://unknown.invalid/' };
+    assert.deepEqual(await pull(unknown), { config: unknown, targets: [] });
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM configs').get().n, 1);
+    assert.deepEqual(rows().map((r) => r.vod_id), ['a']);
+    console.log('ok mode=2 ignores device and force and exports without writing');
 
     // force + a target that throws mid-batch: the delete and the partial writes roll back together
     const boom = { key: 's@@@b', createTime: now + 1, get vodName() { throw new Error('boom'); } };
@@ -69,7 +79,6 @@ delete process.env.FONGMI_USER;
     const host = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
     if (!host) { console.log('skip force/peer checks: no non-loopback IPv4'); }
     else {
-      const { onSync } = require('../server/ext/fongmi');
       // fake FongMi peer; every request is recorded, so a sync that fetched its config would show up
       const peer = await new Promise((done) => {
         const s = http.createServer((req, res) => { req.resume(); s.hits.push(req.url); res.end('OK'); });
@@ -79,10 +88,10 @@ delete process.env.FONGMI_USER;
       const before = rows().length;
       const sync = (q) => onSync(new URLSearchParams(q));
       try {
-        await sync({ type: 'history', mode: '2', force: 'true', device, config: JSON.stringify(cfg) });
+        await sync({ type: 'history', mode: '0', force: 'true', device, config: JSON.stringify({ url: 'http://force-test.invalid/' }) });
         assert.deepEqual(peer.hits, ['/action?do=sync&mode=0&type=history&force=true']);
-        assert.equal(rows().length, before, 'mode=2 changed local history');
-        console.log('ok mode=2 force: forwarded to the peer, local history untouched');
+        assert.equal(rows().length, before, 'mode=0 changed history for other configs');
+        console.log('ok mode=0 force: forwarded to the peer, unrelated history untouched');
 
         await assert.rejects(sync({ type: 'history', mode: '0', force: 'true', device, config: JSON.stringify(cfg), targets: '{"x":1}' }), /数组/);
         assert.equal(peer.hits.length, 1, 'sent to the peer for a rejected request');

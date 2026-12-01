@@ -29,7 +29,7 @@ function cachedConfig(r) {
 // Repo id for a FongMi config, like FongMi Config.find: match by URL, else insert a row. Never touches the network,
 // so a dead or slow config cannot reject or delay received history; whether the config loads shows up later in the UI.
 // A multi-repo child matches through its parent's cached copy; never loaded, it gets its own row.
-function repoFor(cfg) {
+function repoFor(cfg, create = true) {
   const url = normUrl(cfg && cfg.url);
   if (!url) throw new Error('FongMi 配置地址为空');
   const rows = db.prepare('SELECT id, url, content FROM configs ORDER BY id').all();
@@ -40,6 +40,7 @@ function repoFor(cfg) {
     const i = c && c.kind === 'multi' ? c.urls.findIndex(u => normUrl(u.url) === url) : -1;
     if (i >= 0) return `${r.id}.${i}`;
   }
+  if (!create) return null;
   const u = remoteUrl(url, 'config.url');
   const sort = db.prepare('SELECT COALESCE(MAX(sort),0)+1 AS s FROM configs').get().s;
   const { lastInsertRowid } = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,NULL,1,?,?)')
@@ -84,11 +85,18 @@ async function readSmall(res, max = 64) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+function historyPayload(cfg, create) {
+  const repoId = repoFor(cfg, create);
+  if (repoId === null) return { config: cfg, targets: [] };
+  const uid = syncUser();
+  const rows = db.prepare('SELECT * FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated DESC').all(uid, repoId + '|%');
+  return { config: cfg, targets: rows.map(r => toFongmi(r, repoId, Number(cfg.id) || 0)) };
+}
+
 async function sendHistory(device, cfg, force) {
   const base = peerBase(device.ip);
-  const repoId = repoFor(cfg), uid = syncUser();
-  const rows = db.prepare('SELECT * FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated DESC').all(uid, repoId + '|%');
-  const body = new URLSearchParams({ config: JSON.stringify(cfg), targets: JSON.stringify(rows.map(r => toFongmi(r, repoId, Number(cfg.id) || 0))) });
+  const { config, targets } = historyPayload(cfg, true);
+  const body = new URLSearchParams({ config: JSON.stringify(config), targets: JSON.stringify(targets) });
   // No redirects (would bypass peerBase) and one error for every cause (no port scanning through us).
   let ok = false;
   try {
@@ -134,7 +142,8 @@ async function onSync(p) {
   const type = p.get('type'), mode = p.get('mode') || '0', force = p.get('force') === 'true';
   if (type !== 'history') throw new Error('仅支持 type=history');
   const cfg = JSON.parse(p.get('config') || '{}');
-  const send = p.get('device') && (mode === '0' || mode === '2'), receive = mode === '0' || mode === '1';
+  if (mode === '2') return historyPayload(cfg, false);
+  const send = p.get('device') && mode === '0', receive = mode === '0' || mode === '1';
   // Validate before sending: a rejected request must not reach the peer (possibly with force).
   const targets = receive ? JSON.parse(p.get('targets') || '[]') : null;
   if (receive && !Array.isArray(targets)) throw new Error('targets 必须是数组');
@@ -173,7 +182,11 @@ function start({ jarProxy }) {
       if (url.pathname === '/action') {
         const p = new URLSearchParams(url.search); // FongMi reads query and form params alike
         if (req.method === 'POST') for (const [k, v] of await readForm(req)) p.set(k, v);
-        if (p.get('do') === 'sync') await onSync(p);
+        const payload = p.get('do') === 'sync' ? await onSync(p) : undefined;
+        if (payload) {
+          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify(payload));
+        }
         return text(res, 200, 'OK');
       }
       text(res, 404, 'Not found');

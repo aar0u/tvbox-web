@@ -83,7 +83,8 @@ A source appears only if its site answered this search (or, when skipped as rece
 Follows FongMi `server/process/Action.java`; `FONGMI_PORT=0` disables it. FongMi's LAN scan probes only `:9978` (`ScanTask.getUrl`).
 
 - `GET /device`: a FongMi Device, `type: 1` (sync peer), `ip` = the Host the caller used.
-- `POST /action?do=sync&type=history&mode=M[&force=true]` with `device`, `config`, `targets`: `mode=0` sends and receives, `1` receives, `2` sends; the peer must answer `OK`. Other `do=` values answer `OK`; `type=keep` is unsupported.
+- `POST /action?do=sync&type=history&mode=M[&force=true]` with `device`, `config`, `targets`: `mode=0` sends and receives (the callback must answer `OK`), and `1` receives. Other `do=` values answer `OK`; `type=keep` is unsupported.
+- Unlike FongMi, TVBox Web returns JSON `{config, targets}` for `mode=2` even when `device` is present. It does not call the peer or write data. Unknown config URLs return an empty list without adding a config.
 - Loopback `/proxy` and `/jp/` go to the jar runtime (jars hard-code `127.0.0.1:9978`).
 
 Sync rules:

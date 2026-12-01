@@ -49,7 +49,15 @@ try {
   console.log('ok older record ignored');
 
   const ok = await relay('OK');
-  assert.deepEqual(await sync('mode=2', { device: peer(ok), config: CFG }), [200, 'OK']);
+  [code, msg] = await sync('mode=2', { device: peer(ok), config: CFG });
+  assert.equal(code, 200);
+  const direct = JSON.parse(msg);
+  assert.deepEqual(direct.config, JSON.parse(CFG));
+  assert.ok(direct.targets.some((x) => x.key === KEY));
+  assert.equal(ok.got, undefined, 'direct export called the peer');
+  console.log('ok mode=2 returns history directly even with device');
+
+  assert.deepEqual(await sync('mode=0', { device: peer(ok), config: CFG }), [200, 'OK']);
   ok.close();
   assert.equal(ok.got.url, '/action?do=sync&mode=0&type=history');
   const t = JSON.parse(ok.got.body.get('targets')).find((x) => x.key === KEY);
@@ -58,7 +66,7 @@ try {
   console.log('ok send (s -> ms, FongMi defaults left out)');
 
   const bad = await relay('secret-body');
-  [code, msg] = await sync('mode=2', { device: peer(bad), config: CFG });
+  [code, msg] = await sync('mode=0', { device: peer(bad), config: CFG });
   bad.close();
   assert.equal(code, 500); assert.ok(!msg.includes('secret-body'), 'peer body echoed');
   console.log('ok non-OK peer reported without echoing its body');
@@ -67,7 +75,7 @@ try {
   const target2 = await relay('OK');
   const redir = http.createServer((req, res) => { req.resume(); res.writeHead(307, { Location: `http://${RELAY_HOST}:${target2.address().port}/x` }); res.end(); });
   await new Promise((r) => redir.listen(0, '0.0.0.0', r));
-  [code] = await sync('mode=2', { device: peer(redir), config: CFG });
+  [code] = await sync('mode=0', { device: peer(redir), config: CFG });
   redir.close(); target2.close();
   assert.equal(code, 500); assert.equal(target2.got, undefined, 'redirect was followed');
   console.log('ok redirects not followed');
@@ -75,7 +83,7 @@ try {
   for (const ip of ['http://127.0.0.1:9966', 'http://localhost:9980', 'http://localhost..:9980', 'http://2130706433:9966',
     'http://[::ffff:127.0.0.1]:9966', 'http://[::7f00:1]:9966', 'http://[64:ff9b::7f00:1]', 'http://[::ffff:a9fe:a9fe]',
     'http://169.254.169.254', 'http://100.100.100.200', 'file:///etc/passwd']) {
-    [code, msg] = await sync('mode=2', { device: JSON.stringify({ ip }), config: CFG });
+    [code, msg] = await sync('mode=0', { device: JSON.stringify({ ip }), config: CFG });
     assert.equal(code, 500, ip); assert.match(msg, /device\.ip/, ip);
   }
   console.log('ok loopback / link-local / non-http peers refused');
