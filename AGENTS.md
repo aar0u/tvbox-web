@@ -7,9 +7,11 @@ Self-use fork of `zkn9797/tvbox-web` (browser player for TVBox/FongMi configs, i
 1. No low-frequency extras. Add only what is used regularly or was asked for.
 2. Fix root causes, not symptoms: no DOM rewriting, retry timers or magic sizes to hide a bug.
 3. Keep `git merge upstream/main` conflict-free.
+   - Before editing an upstream file, check whether a fork-only file or an existing hook can handle the change.
    - Fork features live in fork-only files: `server/ext/*.js`, `public/ext.js`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, this file.
+   - Add an upstream hook only when no existing hook is sufficient. Keep fork logic and state in fork-only files.
    - Upstream bugs are fixed in place with the smallest edit (change existing lines; add one only when needed; never reformat or move). We maintain them; no upstream PRs.
-   - List every upstream-file change in the table below.
+   - Before finishing, review every upstream hunk in the staged and unstaged diffs. Keep only root-cause fixes and necessary hooks in your changes, and document each in the table below. Flag unrelated staged changes without modifying them.
    - Server fork code gets private helpers of `server/index.js` only through `require('./ext').register({ route, json, readBody, jarProxy })`; exported modules (`db`, `config`, `sites`) are required directly.
 4. Never commit a rebuilt `spider-runtime/build/spider-runtime.jar` (Docker and `run.sh` build their own) or change `sniffer/package-lock.json` (install with `npm ci`).
 
@@ -28,7 +30,11 @@ Self-use fork of `zkn9797/tvbox-web` (browser player for TVBox/FongMi configs, i
 | `Dockerfile`, `.dockerignore` | a `runtime` stage builds the jar from source | the tracked jar stays upstream's, so merges never conflict on a binary |
 | `Dockerfile`, `docker/entrypoint.sh`, `docker-compose.yml` | runtime on 9966; expose and map 9978 | see Ports |
 | `public/app.js` | `modeName()` is the one play-mode label (player bar, source rows, line info); `dirOf` ranks 本地 with 中转; source rows show and sort by the site's average response time (`siteMs`, added to `/api/play` in `server/index.js` from `sites.health` `avg_ms`, which only real calls update) | three label copies disagreed; 本地 was shown as 中转索引; per-request timing showed cache hits as 4ms |
+| `public/app.js` | emit `tvb:play-failure` at the shared failure handler | let `public/ext.js` log the trigger and seek state without logging media URLs |
+| `public/app.js` | clear waiting and stall history on seek; skip `waiting` counts while seeking | normal seek buffering must not trigger failover, but stalled seeks still time out |
 | `public/app.js` | `probeSrcs` reruns on every 换源 open: searches again, retests failed and other-episode sources, shows 搜索中… then timeouts and skipped sites | the list was built once per page; sites that missed the first search never appeared |
+| `public/app.js` | notify `public/ext.js` of poster failure, pass the live detail's source list, and pass title matching to the history poster hook | preserve known posters across sources of the same title and config without extra requests |
+| `public/app.js` | ignore late manual and automatic source results after detail teardown | prevent a previous detail view from updating the next page |
 | `public/app.js` | `viewSearch` appends each site's cards; it re-renders only on filter changes | every result rewrote the grid (flicker) |
 | `public/app.js`, `public/index.html` | config picker: `state.ready` holds the repo/site load and `#/browse` waits for it; `#repoSel` starts with "加载中…" (value `""`), replaced by the list or "加载失败"; no "首选源" text label; toasts and hints say "配置" | `#/browse` opened early stayed empty; the picker was blank while loading; the label only cost header width |
 | `public/app.js` | the line picker is a visible `.epbox` | fork feature (upstream hides it) |
@@ -48,6 +54,8 @@ Merging: `git fetch upstream && git merge upstream/main` (remote `https://github
 - **添加配置** (admins, ☰ menu): `POST /api/configs` (`server/ext/configs.js`, the admin page's checks), named after the URL host by default, then selected and opened in 站点.
 - **刷新配置** (admins, ☰ menu): `POST /api/configs/<id>/refresh` re-fetches the selected config like the admin page's 刷新 (whose path is secret), then reloads the page.
 - **History source**: history cards and rows show the source site name.
+- **Player**: the browser tab shows the current title and selected episode. `public/ext.js` adds 1.75x, syncs native rate changes to the picker, and reapplies the selected rate on `#vd` metadata load.
+- **Web fullscreen**: `public/ext.js` expands the existing player and controls to the viewport. Escape or the same button exits. Native fullscreen is unchanged.
 - **Selects**: custom arrows; dark option popups (Linux Chrome styles them from page CSS).
 - Hierarchy: 配置 (config URL) > 站点 (spider) > 线路 (line) > 集.
 
@@ -118,7 +126,7 @@ Jars put `127.0.0.1:9978|9975|<runtime port>` into play URLs; `server/ext/jp.js`
 
 ## Tests
 
-Run against a running server; each cleans up after itself.
+Only the HTTP and browser checks need a running server.
 
 | Command | Covers |
 |---|---|
@@ -126,7 +134,9 @@ Run against a running server; each cleans up after itself.
 | `node test/fork-history-tx.cjs` | in-process: transaction, merge rule, config auto-add and URL checks, every `force=true` path |
 | `node test/fork-sync.mjs http://127.0.0.1:8686 http://127.0.0.1:9978 <pw>` | sync over HTTP; never sends `force=true` |
 | `node test/fork-catvod.cjs` | in-process, real JS worker: the new JS API (method mapping, storage per `siteId`, cache, proxy bytes, worker survives a failing `net.refresh`); old API rejected |
-| `node test/fork-ui.cjs http://127.0.0.1:8686 <pw> [cdp url]` | browser: 添加配置 menu and adding a config, `#/browse` waiting, 配置 wording (needs 2+ configs), line picker |
+| `node test/fork-player-ext.cjs` | in-process: tab title, 1.75x option, and diagnostic log field allowlisting |
+| `node test/fork-player-seek.cjs` | in-process: seek buffering, ordinary waiting, and the stall timeout |
+| `node test/fork-ui.cjs http://127.0.0.1:8686 <pw> [cdp url]` | browser: config creation, `#/browse` waiting for the config, and the line picker |
 
 Fake FongMi peers listen on `RELAY_HOST` (default: first non-internal IPv4). Over CDP, `fork-ui.cjs` uses its own browser context: never touch the user's tabs or close that browser.
 

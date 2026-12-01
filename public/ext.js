@@ -3,6 +3,91 @@
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
+  var detailPosters = new WeakMap(), historyPosters = new WeakMap();
+  function confirmPoster(state, image, url) {
+    if (!image) return;
+    if (image.complete && image.naturalWidth) state.loaded = url;
+    else image.addEventListener('load', function () { state.loaded = url; }, { once: true });
+  }
+  window.tvbHistoryPoster = function (info, site, vod, id, history, normTitle) {
+    if (!info) return '';
+    var state = detailPosters.get(info);
+    var loaded = state && state.heading === $('h1', info) && state.loaded;
+    var title = normTitle(vod.vod_name), repo = site.split('|')[0];
+    var key = JSON.stringify([site, String(id)]), saved = historyPosters.get(info);
+    var titleKey = title && JSON.stringify(['title', repo, title]);
+    if (loaded) {
+      if (!saved) historyPosters.set(info, saved = new Map());
+      saved.set(key, loaded);
+      if (titleKey) saved.set(titleKey, loaded);
+      return loaded;
+    }
+    var previous = saved && (saved.get(key) || (titleKey && saved.get(titleKey)));
+    if (previous) return previous;
+    if (!history || !history.vod_pic) return '';
+    if (history.site === site && String(history.vod_id) === String(id)) return history.vod_pic;
+    return title && title === normTitle(history.vod_name) && history.site.split('|')[0] === repo ? history.vod_pic : '';
+  };
+  document.addEventListener('tvb:poster-missing', function (e) {
+    var state = detailPosters.get(e.target.closest('#info'));
+    if (state) { state.missing = true; state.useNext(); }
+  });
+  window.tvbDetailPoster = function (info, primary, sources, img) {
+    if (!info) return;
+    var heading = $('h1', info), state = detailPosters.get(info);
+    if (!state || state.heading !== heading) {
+      var image = $('.iposter img', info);
+      state = { heading: heading, tried: new Set([String(primary || '').trim()]), missing: !image };
+      detailPosters.set(info, state);
+      confirmPoster(state, image, primary);
+    }
+    state.useNext = function () {
+      if (!state.missing) return;
+      var pic;
+      sources.some(function (c) {
+        if (c.s < 100) return false;
+        pic = [c.d && c.d.vod.vod_pic, c.v.vod_pic].map(function (url) { return String(url || '').trim(); })
+          .find(function (url) { return url && !state.tried.has(url); });
+        return !!pic;
+      });
+      if (!pic) return;
+      state.tried.add(pic); state.missing = false;
+      var poster = $('.iposter', info);
+      if (!poster) { poster = document.createElement('div'); poster.className = 'iposter'; info.prepend(poster); }
+      poster.innerHTML = img(pic);
+      confirmPoster(state, $('img', poster), pic);
+    };
+    state.useNext();
+  };
+
+  // Track media events in capture phase because they do not bubble.
+  var playTrace = new WeakMap();
+  var playReasons = { '频繁卡顿': 'frequent-waiting', '播放卡住': 'stalled', '加载超时': 'startup-timeout', 'flv 播放器加载失败': 'flv-script' };
+  ['emptied', 'timeupdate', 'seeking', 'seeked', 'tvb:play-failure'].forEach(function (event) {
+    document.addEventListener(event, function (e) {
+      var v = e.target;
+      if (v.tagName !== 'VIDEO' || v.id !== 'vd') return;
+      var s = playTrace.get(v);
+      if (!s || event === 'emptied') { s = { position: null, seek: null }; playTrace.set(v, s); }
+      if (event === 'timeupdate' && !v.seeking && !(s.seek && s.seek.active)) s.position = v.currentTime;
+      if (event === 'seeking') s.seek = { from: s.position, to: v.currentTime, at: Date.now(), active: true };
+      if (event === 'seeked') {
+        if (s.seek) s.seek.active = false;
+        s.position = v.currentTime;
+      }
+      if (event !== 'tvb:play-failure') return;
+      var seek = s.seek, d = e.detail, why = d.why;
+      var reason = playReasons[why] || (why.indexOf('HLS ') === 0 ? 'hls' : why.indexOf('FLV ') === 0 ? 'flv' : 'media-error');
+      var payload = { reason: reason, hlsDetail: reason === 'hls' ? why.slice(4) : null,
+        transport: d.transport, proxySegments: d.proxySegments, mediaType: d.mediaType, started: d.started, waits: d.waits,
+        position: v.currentTime, seeking: v.seeking, readyState: v.readyState, mediaError: v.error && v.error.code,
+        seekFrom: seek && seek.from, seekTo: seek && seek.to, seekAgeMs: seek && Date.now() - seek.at
+      };
+      fetch('/api/player-diagnostics', { method: 'POST', credentials: 'same-origin', keepalive: true,
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(function () {});
+    }, true);
+  });
+
   // 站点 is a content view like 电影, so it is a category tab; app.js markNav highlights it by data-k.
   var lastCat = $('#topCats a:last-of-type');
   if (lastCat) {
@@ -23,6 +108,13 @@
     // below 1028px the one-row header cuts category tabs; the clock's 53px goes to them (upstream hides it below 761px)
     '@media(max-width:1027px){#clock{display:none}}' +
     '.hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}' +
+    'html:has(.ext-web-fs){overflow:hidden}#app:has(.ext-web-fs){animation:none}' +
+    'html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}' +
+    '#app .detail>.ext-web-fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:#000}' +
+    '.ext-web-fs>#pl{flex:1;min-height:0;height:auto;aspect-ratio:auto;margin:0;padding:0;border-radius:0;box-shadow:none}' +
+    '.ext-web-fs>#pl video{object-fit:contain}' +
+    '.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}' +
+    '.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
   document.head.appendChild(css);
@@ -54,7 +146,52 @@
     });
   }
 
-  new MutationObserver(markSources).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  var defaultTitle = document.title;
+  document.addEventListener('loadedmetadata', function (e) {
+    if (e.target.id !== 'vd') return;
+    var rate = $('#bRate');
+    if (rate) e.target.playbackRate = Number(rate.value);
+  }, true);
+  document.addEventListener('ratechange', function (e) {
+    var video = e.target;
+    // Loading a new source can reset playbackRate before metadata is available.
+    if (video.id !== 'vd' || !video.readyState) return;
+    var rate = $('#bRate'), speed = video.playbackRate;
+    if (!rate || !Number.isFinite(speed) || speed <= 0) return;
+    var value = String(speed);
+    if (!rate.querySelector('option[value="' + value + '"]')) rate.add(new Option(value + 'x', value));
+    rate.value = value;
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement) return;
+    var exit = $('.ext-web-fs .ext-web-fs-btn');
+    if (exit) { e.preventDefault(); exit.click(); exit.focus(); }
+  });
+  function updatePlayerControls() {
+    var name = $('#nowp'), ep = $('#eps .ep.on');
+    var title = name ? name.textContent.trim() : '';
+    var episode = ep ? ep.textContent.trim() : '';
+    if (/^\d+$/.test(episode)) episode = '第' + episode.padStart(2, '0') + '集';
+    if (title && episode && episode !== title) title += ' ' + episode;
+    if (document.title !== (title || defaultTitle)) document.title = title || defaultTitle;
+
+    var rate = $('#bRate');
+    if (rate && !rate.querySelector('option[value="1.75"]')) {
+      rate.add(new Option('1.75x', '1.75'), rate.querySelector('option[value="2"]'));
+    }
+    var player = $('#pl'), fullscreen = $('#bFs');
+    if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
+      var button = document.createElement('button');
+      button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
+      button.onclick = function () {
+        var active = player.parentElement.classList.toggle('ext-web-fs');
+        button.textContent = active ? '退出网页全屏' : '网页全屏';
+      };
+      fullscreen.after(button);
+    }
+  }
+  new MutationObserver(function () { markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  updatePlayerControls();
 
   // Admin items in the ☰ menu: #navLinks cannot shrink, and on phones .pref must fit upstream's 110px slot.
   function addButton() { // rechecked when the login dialog closes: app.js logs in without a reload

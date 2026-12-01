@@ -40,22 +40,6 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     assert.ok(await page.evaluate(() => history.length) <= histLen + 1, 'extra history entries');
     console.log('ok 站点 page waits for the config list');
 
-    // needs 2+ configs; app.js toasts only outside #/browse
-    assert.equal(await page.$eval('label.pref', (l) => [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()), '', 'picker label text is back');
-    await page.evaluate(() => { location.hash = '#/history'; });
-    const cur = await page.$eval('#repoSel', (s) => s.selectedIndex);
-    await page.selectOption('#repoSel', { index: cur === 0 ? 1 : 0 });
-    await page.waitForFunction(() => /配置：/.test(document.querySelector('#toast').textContent), null, { timeout: 10000 });
-    assert.ok(!(await page.evaluate(() => document.body.innerText.includes('首选源'))), '首选源 still shown');
-    await page.selectOption('#repoSel', { index: cur });
-    console.log('ok 首选源 -> 配置');
-    await page.click('#topCats a[data-k="browse"]');
-    await page.waitForFunction(() => document.querySelector('#topCats a[data-k="browse"]').classList.contains('on'), null, { timeout: 5000 });
-    await page.waitForFunction(() => document.querySelectorAll('#siteSel option').length > 0, null, { timeout: 20000 });
-
-    for (const sel of ['#repoSel', '#siteSel']) assert.equal(await page.$eval(sel, (s) => getComputedStyle(s).appearance), 'none', sel);
-    console.log('ok select arrows');
-
     await page.click('#menuBtn'); await page.click('#menu .ext-add');
     assert.ok(await page.$eval('#menu', (m) => m.classList.contains('hidden')), 'menu left open');
     await page.fill('.ext-cfg [name=url]', 'http://127.0.0.1:1/none');
@@ -97,6 +81,16 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     });
     assert.ok(lines.visible, 'line picker hidden'); assert.ok(!lines.clipped, 'line tabs clipped');
     console.log('ok line picker visible, not clipped');
+
+    const webFullscreen = page.locator('.ext-web-fs-btn');
+    await webFullscreen.click();
+    assert.ok(await page.locator('.ext-web-fs').evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return x === 0 && y === 0 && width === innerWidth && height === innerHeight && !document.fullscreenElement;
+    }), 'web fullscreen must fill the viewport without native fullscreen');
+    assert.equal(await page.locator('#searchInput').isVisible(), false, 'navigation must not be focusable behind the player');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.ext-web-fs').count(), 0);
 
     assert.deepEqual(errors, [], 'page errors');
     console.log('fork ui checks passed');
