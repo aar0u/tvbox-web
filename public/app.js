@@ -448,10 +448,9 @@
     cleanup = function () { es.close(); };
   }
 
-  // history replays by title: race for the best direct source again (no source memory, user 2026-11-03); the saved source is only the fallback
   function histGo(el) {
     var a = function (k) { return el.getAttribute('data-' + k) || ''; };
-    go('/detail', { auto: 1, repo: a('repo'), name: a('name'), pic: a('pic'), hsite: a('site'), hid: a('id') });
+    go('/detail', { repo: a('repo'), site: a('site'), id: a('id'), name: a('name'), pic: a('pic') });
   }
   function viewHistory() {
     app.innerHTML = '<div class="bar"><b>观看历史</b><button class="ghost" id="clr" style="margin-left:auto">清空</button></div><div class="list" id="lst"><div class="muted">加载中…</div></div>';
@@ -553,7 +552,7 @@
     function onKey(e) {
       if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
       if (e.key === 'ArrowRight') { video.currentTime += 10; } else if (e.key === 'ArrowLeft') { video.currentTime -= 10; }
-      else if (e.key === ' ') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
+      else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
       else if (e.key === 'f') fullscreen();
     }
 
@@ -659,9 +658,10 @@
       var pos = video.currentTime, epName = curEpName(), epIdx = P.ei; msg('切换到「' + c.siteName + '」…');
       (c.d ? Promise.resolve(c.d) : loadDetail(c.site, c.v.vod_id)).then(function (d) {
         if (P.destroyed) return;
-        c.d = d; P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = 0; P.ei = epMatch(d.lines[0].eps, epName, epIdx);
+        var found = window.tvbFindEpisode ? window.tvbFindEpisode(d.lines, epName) : null;
+        c.d = d; P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = found ? found.li : 0; P.ei = found ? found.ei : epMatch(d.lines[0].eps, epName, epIdx);
         if (!P.vod.vod_pic) P.vod.vod_pic = q.pic;
-        renderInfo(); renderLines(); favState(); playCurrent(pos > 5 ? pos : 0, '手动换源');
+        renderInfo(); renderLines(); favState(); playCurrent(found ? pos : 0, '手动换源');
       }).catch(function (er) { if (P.destroyed) return; c.ok = false; renderSrcs(); toast('该来源打开失败：' + er.message); msg(''); });
     };
     // live download speed of the playing source (hls.js bandwidth estimate)
@@ -700,22 +700,31 @@
       var old = cleanup; cleanup = function () { es.close(); old && old(); };
       pump();
     }
-    function renderLines() {
+    var pickLine;
+    function renderLines(li) {
+      pickLine = li;
       renderSrcs();
-      $('#lines').innerHTML = P.lines.map(function (l, i) { return '<span class="tab' + (i === P.li ? ' on' : '') + (P.tried[P.site + '|' + P.id + '|' + l.flag] === 'bad' ? ' bad' : '') + '" data-i="' + i + '">' + esc(l.flag) + ' (' + l.eps.length + ')' + lineChip(l.flag) + '</span>'; }).join('');
+      $('#lines').innerHTML = P.lines.map(function (l, i) { return '<span class="tab' + (i === (pickLine ?? P.li) ? ' on' : '') + (P.tried[P.site + '|' + P.id + '|' + l.flag] === 'bad' ? ' bad' : '') + '" data-i="' + i + '">' + esc(l.flag) + ' (' + l.eps.length + ')' + lineChip(l.flag) + '</span>'; }).join('');
       renderEps();
     }
     function renderEps() {
-      var eps = P.lines[P.li].eps.map(function (e, i) { return '<div class="ep' + (i === P.ei ? ' on' : '') + '" data-i="' + i + '" title="' + esc(e.name) + '">' + esc(e.name) + '</div>'; });
+      var eps = P.lines[pickLine ?? P.li].eps.map(function (e, i) { return '<div class="ep' + (pickLine == null && i === P.ei ? ' on' : '') + '" data-i="' + i + '" title="' + esc(e.name) + '">' + esc(e.name) + '</div>'; });
       if (reversed) eps.reverse();
       $('#eps').innerHTML = eps.join('');
     }
-    $('#lines').onclick = function (e) { var t = e.target.closest('.tab'); if (!t) return; var pos = video.currentTime; P.li = Number(t.getAttribute('data-i')); P.ei = epMatch(P.lines[P.li].eps, curEpName(), P.ei); renderLines(); playCurrent(pos > 5 ? pos : 0, '手动切换线路'); };
-    $('#eps').onclick = function (e) { var t = e.target.closest('.ep'); if (!t) return; P.ei = Number(t.getAttribute('data-i')); renderEps(); playCurrent(0); };
+    $('#lines').onclick = function (e) { var t = e.target.closest('.tab'); if (!t) return; var li = Number(t.getAttribute('data-i')), ep = resumeEpisode(P.lines[li], curEpName()); if (ep < 0) { renderLines(li); return; } P.li = li; P.ei = ep; renderLines(); playCurrent(video.currentTime, '手动切换线路'); };
+    $('#eps').onclick = function (e) { var t = e.target.closest('.ep'); if (t) selectEpisode(Number(t.getAttribute('data-i')), pickLine); };
     $('#rev').onclick = function () { reversed = !reversed; renderEps(); };
-    $('#bPrev').onclick = function () { if (P.ei > 0) { P.ei--; renderEps(); playCurrent(0); } };
+    $('#bPrev').onclick = function () { if (P.ei > 0) selectEpisode(P.ei - 1); };
     $('#bNext').onclick = nextEp;
-    function nextEp() { if (P.lines[P.li] && P.ei < P.lines[P.li].eps.length - 1) { P.ei++; renderEps(); playCurrent(0); return true; } return false; }
+    function nextEp() { if (P.lines[P.li] && P.ei < P.lines[P.li].eps.length - 1) { selectEpisode(P.ei + 1); return true; } return false; }
+    function selectEpisode(index, line) {
+      destroyEngine();
+      P.ei = index;
+      if (line != null) { P.li = line; renderLines(); } else renderEps();
+      if (P.vod && P.lines[P.li]) saveHistory(true, { site: P.repo + '|' + P.site, id: P.id, vod: P.vod, flag: P.lines[P.li].flag, index: P.ei, name: curEpName() });
+      playCurrent(0);
+    }
     function curEpName() { var l = P.lines[P.li]; return l && l.eps[P.ei] ? l.eps[P.ei].name : ''; }
 
     // ---- favorites ----
@@ -726,11 +735,12 @@
     };
 
     // ---- history ----
-    function saveHistory(force) {
-      if (!P.vod || !video.currentTime) return;
+    function saveHistory(force, chosen) {
+      var media = chosen || P.media;
+      if (!media || (!chosen && !video.currentTime)) return;
       var now = Date.now(); if (!force && now - P.saveT < 10000) return; P.saveT = now;
-      var poster = window.tvbHistoryPoster && window.tvbHistoryPoster($('#info'), P.repo + '|' + P.site, P.vod, P.id, P.history, normTitle);
-      var body = JSON.stringify({ site: P.repo + '|' + P.site, vod_id: P.id, vod_name: P.vod.vod_name, vod_pic: poster || P.vod.vod_pic || q.pic, flag: P.lines[P.li].flag, ep_index: P.ei, ep_name: curEpName(), position: video.currentTime, duration: video.duration || 0 });
+      var poster = media.site === P.repo + '|' + P.site && media.id === P.id && window.tvbHistoryPoster && window.tvbHistoryPoster($('#info'), media.site, media.vod, media.id, P.history, normTitle);
+      var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: poster || media.vod.vod_pic || q.pic, flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: video.playbackRate });
       if (force && navigator.sendBeacon) { try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { } }
       fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { });
     }
@@ -740,6 +750,7 @@
 
     // ---- player engine ----
     function destroyEngine() {
+      P.media = null;
       clearTimeout(P.stallTimer); clearTimeout(P.startTimer);
       if (P.hls) { try { P.hls.destroy(); } catch (e) { } P.hls = null; }
       if (P.mts) { try { P.mts.destroy(); } catch (e) { } P.mts = null; }
@@ -748,10 +759,11 @@
     function useNativeHls() { return !!video.canPlayType('application/vnd.apple.mpegurl') && (IS_IOS || !(window.Hls && Hls.isSupported())); }
     function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
 
-    function attach(src, startAt, token) {
+    function attach(src, startAt, token, original) {
       destroyEngine();
       var url = src.url;
-      P.resumeAt = startAt || 0;
+      var media = { site: P.repo + '|' + P.site, id: P.id, vod: P.vod, flag: P.lines[P.li].flag, index: P.ei, name: curEpName(), token: token };
+      P.resumeAt = !original && window.tvbStartPosition ? window.tvbStartPosition(startAt, P.history, src) : startAt || 0;
       var started = false;
       var fail = function (why, waitCount) {
         if (token !== P.playToken) return;
@@ -760,20 +772,33 @@
           started: started, transport: src.mode, proxySegments: src.sp, mediaType: src.type
         } }));
         // direct link failed in this browser (geo/IP-bound sign, DNS, CORS): retry the same source through the router once
-        if (src.mode === 'direct' && !started) { proxySet(P.site); toast('直连失败，改由中转重试…'); playCurrent(startAt, 'proxy', true); return; }
-        onFail(why);
+        if (src.mode === 'direct' && !started) { proxySet(P.site); toast('直连失败，改由中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
+        onFail(why, started ? undefined : startAt);
       };
       P.startTimer = setTimeout(function () { if (!started) fail('加载超时'); }, 25000);
-      var onStart = function () { if (started) return; started = true; clearTimeout(P.startTimer); msg(''); };
+      var onStart = function () {
+        if (started || token !== P.playToken) return;
+        started = true; clearTimeout(P.startTimer); msg('');
+        if (!P.probedLines) setTimeout(function () { if (!P.destroyed && token === P.playToken && !P.switching && !P.probedLines) { P.probedLines = 1; probeLines(); probeSrcs(); } }, 8000);
+      };
       video.onloadedmetadata = function () {
-        if (P.resumeAt > 3 && (!video.duration || P.resumeAt < video.duration - 8)) { try { video.currentTime = P.resumeAt; } catch (e) { } }
+        if (token !== P.playToken) return;
+        P.media = media;
+        P.saveT = 0;
+        if (P.resumeAt > 0 && (!video.duration || P.resumeAt < video.duration - 8)) { try { video.currentTime = P.resumeAt; } catch (e) { } }
       };
       video.onplaying = onStart; video.oncanplay = onStart;
       if (!video._w) { video._w = 1; video.addEventListener('playing', function () { document.body.classList.add('watching'); }); video.addEventListener('pause', function () { document.body.classList.remove('watching'); }); }
       video.onerror = function () { var e = video.error; fail('播放错误' + (e ? ' (' + e.code + ')' : '')); };
       if (src.type === 'hls' && !useNativeHls() && window.Hls && Hls.isSupported()) {
-        var hls = new Hls({ debug: (function () { try { return localStorage.getItem('tvb_debug') === '1'; } catch (e) { return false; } })(), defaultAudioCodec: 'mp4a.40.2', maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, startPosition: P.resumeAt > 3 ? P.resumeAt : -1 });
+        var playlistLoader = !original && window.tvbHlsPlaylistLoader ? window.tvbHlsPlaylistLoader(pl, function () {
+          if (!P.destroyed && token === P.playToken && P.hls === hls) attach(src, P.resumeAt, ++P.playToken, true);
+        }) : undefined;
+        var hls = new Hls({ pLoader: playlistLoader,
+          debug: (function () { try { return localStorage.getItem('tvb_debug') === '1'; } catch (e) { return false; } })(), defaultAudioCodec: 'mp4a.40.2', maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, startPosition: P.resumeAt > 0 ? P.resumeAt : -1 });
         P.hls = hls; var mediaRecovered = false;
+        if (playlistLoader) hls.once(Hls.Events.DESTROYING, playlistLoader.dismissNotice);
+        if (P.resumeAt > 0) hls.once(Hls.Events.LEVEL_UPDATED, function (_ev, d) { if (token === P.playToken && d.details && !d.details.live && d.details.totalduration > 0 && P.resumeAt >= d.details.totalduration - 8) { P.resumeAt = 0; hls.startLoad(0); } });
         hls.on(Hls.Events.ERROR, function (ev, d) {
           if (!d.fatal) return;
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); return; }
@@ -809,7 +834,10 @@
     }
     video.addEventListener('timeupdate', function () { saveHistory(false); });
     video.addEventListener('pause', function () { saveHistory(true); });
-    video.addEventListener('ended', function () { saveHistory(true); if (nextEp()) toast('自动播放下一集'); });
+    video.addEventListener('ended', function () {
+      if (P.media && P.media.token === P.playToken && nextEp()) toast('自动播放下一集');
+      else saveHistory(true);
+    });
 
     // a direct-play failure makes the next plays go via the NAS for 20 minutes only (it used to stick forever)
     // per source now: one site failing direct used to push every source (and the source race) through the relay
@@ -817,8 +845,9 @@
     function proxySet(site) { try { var m = proxyMap(); m[site] = Date.now(); localStorage.setItem('tvb_proxy2', JSON.stringify(m)); } catch (e) { } }
     function proxyClear(site) { try { var m = proxyMap(); if (m[site]) { delete m[site]; localStorage.setItem('tvb_proxy2', JSON.stringify(m)); } } catch (e) { } }
     function preferProxy(site) { return !!proxyMap()[site]; }
-    function playCurrent(startAt, reason, forceProxy) {
+    function playCurrent(startAt, reason, forceProxy, original) {
       var line = P.lines[P.li], ep = line.eps[P.ei];
+      P.switching = false;
       var token = ++P.playToken;
       msg('解析中…'); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
@@ -828,27 +857,28 @@
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
-        if (!P.probedLines) { P.probedLines = 1; setTimeout(function () { if (!P.destroyed) { probeLines(); probeSrcs(); } }, 8000); }
         $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
         msg('加载视频…');
-        attach(src, startAt, token);
-      }).catch(function (e) { if (token === P.playToken) onFail(e.message); });
+        attach(src, startAt, token, original);
+      }).catch(function (e) { if (token === P.playToken) onFail(e.message, startAt || 0); });
     }
 
     // ---- automatic failover (OK影视-style) ----
-    function onFail(why) {
+    function onFail(why, pos) {
       if (P.switching || P.destroyed) return;
-      var pos = video.currentTime > 3 ? video.currentTime : P.resumeAt;
+      if (pos === undefined) pos = video.currentTime || P.resumeAt;
       var curKey = P.site + '|' + P.id + '|' + P.lines[P.li].flag;
       P.tried[curKey] = 'bad';
       destroyEngine();
       // 1) next untried line of the same title
+      var epName = curEpName();
       for (var k = 1; k <= P.lines.length; k++) {
         var i = (P.li + k) % P.lines.length;
         if (!P.tried[P.site + '|' + P.id + '|' + P.lines[i].flag]) {
-          var epName = curEpName();
+          var ep = resumeEpisode(P.lines[i], epName);
+          if (ep < 0) continue;
           toast('线路「' + P.lines[P.li].flag + '」失败（' + why + '），切换到「' + P.lines[i].flag + '」');
-          P.li = i; P.ei = epMatch(P.lines[i].eps, epName, P.ei); renderLines();
+          P.li = i; P.ei = ep; renderLines();
           playCurrent(pos);
           return;
         }
@@ -858,15 +888,16 @@
       crossSiteSwitch(pos, why);
     }
 
-    function crossSiteSwitch(pos, why) {
+    function crossSiteSwitch(pos, why, history) {
       if (!P.vod) { msg('播放失败：' + why); return; }
       P.switching = true;
-      var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), epCount = P.lines[P.li].eps.length, epName = curEpName(), epIdx = P.ei;
+      var token = P.playToken;
+      var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), epCount = P.lines[P.li].eps.length, epName = history ? history.ep_name : curEpName(), epIdx = history ? history.ep_index : P.ei;
       toast('本站全部线路失败，正在其他站点搜索「' + name + '」…', 4000);
       msg('换源中…');
-      var cands = (P.cands || []).filter(function (c) { return !(c.site === P.site && String(c.v.vod_id) === String(P.id)); }), done = false, busy = false; P.cands = null;
+      var cands = (P.cands || []).filter(function (c) { return !!nt && normTitle(c.v.vod_name) === nt && !(c.site === P.site && String(c.v.vod_id) === String(P.id)); }), done = false, busy = false; P.cands = null;
       function score(v) {
-        var s = 0; if (normTitle(v.vod_name) === nt) s += 100; else if (normTitle(v.vod_name).indexOf(nt) >= 0) s += 30; else return -1;
+        var s = 0; if (!!nt && normTitle(v.vod_name) === nt) s += 100; else return -1;
         if (year && String(v.vod_year || '').slice(0, 4) === year) s += 20;
         return s;
       }
@@ -880,23 +911,25 @@
         pump();
       }, function () { done = true; pump(); }, P.repo);
       function pump() {
-        if (busy || P.destroyed) return;
+        if (P.destroyed || token !== P.playToken) { es.close(); return; }
+        if (busy) return;
         var c = cands.shift();
         if (!c) { if (done) { P.switching = false; msg('所有来源均播放失败：' + why); toast('换源失败，可手动选择线路或稍后重试', 5000); } return; }
         busy = true;
         loadDetail(c.site, c.v.vod_id).then(function (d) {
-          if (P.destroyed) { es.close(); return; }
+          if (P.destroyed || token !== P.playToken) { es.close(); return; }
           // prefer similar episode count
           var lines = d.lines.filter(function (l) { return !P.tried[c.site + '|' + c.v.vod_id + '|' + l.flag]; });
           if (!lines.length) throw new Error('no lines');
-          if (epCount > 1 && lines.every(function (l) { return l.eps.length <= epIdx; })) throw new Error('集数不足');
+          var found = window.tvbFindEpisode && window.tvbFindEpisode(lines, epName);
+          if (!found && epCount > 1 && lines.every(function (l) { return l.eps.length <= epIdx; })) throw new Error('集数不足');
           es.close();
           P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines;
-          P.li = d.lines.indexOf(lines[0]); P.ei = epMatch(lines[0].eps, epName, epIdx);
+          P.li = d.lines.indexOf(lines[found ? found.li : 0]); P.ei = found ? found.ei : 0;
           P.switching = false;
           toast('已切换到「' + c.siteName + '」继续播放');
           renderInfo(); renderLines(); favState();
-          playCurrent(pos);
+          playCurrent(found ? pos : 0);
         }).catch(function () { busy = false; pump(); });
       }
     }
@@ -929,25 +962,28 @@
     };
 
     // ---- boot ----
+    function resumeEpisode(line, name) { return window.tvbResumeEpisode ? window.tvbResumeEpisode(line.eps, name) : -1; }
+    var historyRequest = q.auto ? null : api('/api/history/one?' + qs({ site: P.repo + '|' + P.site, id: P.id })).catch(function () { return {}; });
     if (q.auto) { P.dbName = q.name; P.dbYear = q.year; autoFind(); }
-    else Promise.all([loadDetail(P.site, P.id), api('/api/history/one?' + qs({ site: P.repo + '|' + P.site, id: P.id })).catch(function () { return {}; })]).then(function (r) {
+    else Promise.all([loadDetail(P.site, P.id), historyRequest]).then(function (r) {
       if (P.destroyed) return;
       P.vod = r[0].vod; P.lines = r[0].lines;
-      var h = r[1] && r[1].item, start = 0;
+      var h = r[1].item;
       P.history = h;
-      if (h) {
-        var li = P.lines.findIndex ? P.lines.findIndex(function (l) { return l.flag === h.flag; }) : -1;
-        if (li >= 0) P.li = li;
-        P.ei = epMatch(P.lines[P.li].eps, h.ep_name, h.ep_index);
-        start = h.position || 0;
-        if (start > 5) toast('从 ' + fmtTime(start) + ' 继续播放（' + (h.ep_name || '') + '）');
-      }
+      var start = window.tvbRestoreHistory ? window.tvbRestoreHistory(P, h) : 0;
+      if (start > 5) toast('从 ' + fmtTime(start) + ' 继续播放（' + (h.ep_name || '') + '）');
       renderInfo(); renderLines(); favState();
       playCurrent(start);
-    }).catch(function (e) {
+    }).catch(async function (e) {
+      if (P.destroyed) return;
       $('#eps').innerHTML = '<div class="empty">详情加载失败：' + esc(e.message) + '</div>';
-      // detail failed: try the same title elsewhere
-      if (q.name) { P.vod = { vod_name: q.name, vod_pic: q.pic }; P.lines = [{ flag: '-', eps: [{ name: '', url: '' }] }]; crossSiteSwitch(0, e.message); }
+      if (!q.name) return;
+      var h = (await historyRequest).item;
+      if (P.destroyed) return;
+      P.history = h;
+      P.vod = { vod_name: q.name, vod_pic: q.pic }; P.lines = [{ flag: '-', eps: [{ name: '', url: '' }] }];
+      if (h && window.tvbSetRatePicker) window.tvbSetRatePicker(h.playback_rate);
+      crossSiteSwitch(h && h.position || 0, e.message, h);
     });
 
     // douban pick: search the preferred repo, race the best-matching sites, play whichever answers first
@@ -982,12 +1018,8 @@
         P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = 0; P.ei = 0;
         if (!P.vod.vod_pic) P.vod.vod_pic = q.pic;
         P.cands = cands.filter(function (x) { return x !== c; });
-        var start = 0;
-        if (h) { // resume the episode and position by title, whichever source plays it
-          if (h.site === P.repo + '|' + P.site && h.vod_id === P.id) { var li = -1; P.lines.forEach(function (l, i) { if (li < 0 && l.flag === h.flag) li = i; }); if (li >= 0) P.li = li; }
-          P.ei = epMatch(P.lines[P.li].eps, h.ep_name, h.ep_index); start = h.position || 0;
-          if (start > 5) toast('从 ' + fmtTime(start) + ' 继续播放（' + (h.ep_name || '') + '）');
-        }
+        var start = window.tvbRestoreHistory ? window.tvbRestoreHistory(P, h) : 0;
+        if (start > 5) toast('从 ' + fmtTime(start) + ' 继续播放（' + (h.ep_name || '') + '）');
         P.probedLines = 0;
         var rq = pr && pr.q; toast('片源：' + c.siteName + (rq ? ' · ' + resLabel(rq) : '') + (DEV.mobile ? '（手机优先 720P–1080P）' : rq ? '（电脑优先高清）' : ''));
         renderInfo(); renderLines(); favState(); playCurrent(start);

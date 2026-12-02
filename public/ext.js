@@ -3,6 +3,195 @@
   'use strict';
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
+  function readPcr(bytes) {
+    var packet = 188, i = 0;
+    // A lone sync byte can appear in a non-TS response or before the first packet.
+    for (; i + 2 * packet < bytes.length; i++) {
+      if (bytes[i] === 0x47 && bytes[i + packet] === 0x47 && bytes[i + 2 * packet] === 0x47) break;
+    }
+    if (i + 2 * packet >= bytes.length) return NaN;
+    for (; i + packet <= bytes.length && bytes[i] === 0x47; i += packet) {
+      if ((bytes[i + 3] & 0x20) && bytes[i + 4] >= 7 && bytes[i + 4] <= 183 && (bytes[i + 5] & 0x10)) {
+        return (((((bytes[i + 6] * 256 + bytes[i + 7]) * 256 + bytes[i + 8]) * 256 + bytes[i + 9]) * 2) + (bytes[i + 10] >> 7)) / 90000;
+      }
+    }
+    return NaN;
+  }
+
+  async function probePcr(fragment, base, signal) {
+    var url = new URL(fragment.uri, base);
+    if (!/^https?:$/.test(url.protocol)) return NaN;
+    var response = await fetch(url, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) });
+    if ((response.status !== 200 && response.status !== 206) || !response.body) { if (response.body) await response.body.cancel(); return NaN; }
+    var reader = response.body.getReader(), bytes = new Uint8Array(1024), size = 0;
+    try {
+      while (size < bytes.length) {
+        var part = await reader.read();
+        if (part.done) break;
+        var head = part.value.subarray(0, bytes.length - size);
+        bytes.set(head, size); size += head.length;
+      }
+      return readPcr(bytes.subarray(0, size));
+    } finally { await reader.cancel(); }
+  }
+
+  // FanTaiYing uses a 3-second PCR offset tolerance and a 3–75 second ad window.
+  async function pcrRange(fragments, begin, boundaries, probe) {
+    var first = fragments[begin], before = fragments[begin - 1];
+    if (!boundaries.some(function (end) {
+      var duration = fragments[end].start - first.start;
+      return end > begin && end + 1 < fragments.length && duration >= 3 && duration <= 75;
+    })) return;
+    var [program, ad] = await Promise.all([probe(begin - 1), probe(begin)]);
+    if (!Number.isFinite(program) || !Number.isFinite(ad) || Math.abs(ad - program - before.duration) <= 3) return;
+    for (var end of boundaries) {
+      var next = fragments[end], duration = next.start - first.start;
+      if (end <= begin) continue;
+      if (duration > 75 || end + 1 >= fragments.length) return;
+      var resumed = await probe(end);
+      if (!Number.isFinite(resumed)) return;
+      if (Math.abs(resumed - ad - duration) <= 3) continue;
+      if (duration < 3 || Math.abs(resumed - program - before.duration) > 3) return;
+      var [last, after] = await Promise.all([probe(end - 1), probe(end + 1)]);
+      if (Math.abs(last - ad - (fragments[end - 1].start - first.start)) <= 3 && Math.abs(after - resumed - next.duration) <= 3) return [begin, end];
+      return;
+    }
+  }
+
+  function reportAdFilter(detail) {
+    if (typeof location === 'undefined') return;
+    fetch('/api/player-diagnostics', { method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ kind: 'ad-filter' }, detail)) }).catch(function () {});
+  }
+
+  async function pcrRanges(fragments, boundaries, base, signal) {
+    if (boundaries.length < 2) return { ranges: [], probes: 0, failed: 0, stopped: null };
+    var deadline = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
+    var ranges = [], probes = new Map(), budget = 64, probeCount = 0, failedProbes = 0;
+    // Batch candidates so ordinary boundaries do not each cost a network round trip.
+    for (var i = 0; i < boundaries.length && budget && !deadline.aborted; i += 4) {
+      var batch = await Promise.all(boundaries.slice(i, i + 4).map(function (begin) {
+        if (ranges.length && begin < ranges[ranges.length - 1][1]) return;
+        var candidateBudget = 8;
+        return pcrRange(fragments, begin, boundaries, function (index) {
+          if (!probes.has(index)) {
+            if (!candidateBudget || !budget || deadline.aborted) return Promise.resolve(NaN);
+            candidateBudget--; budget--; probeCount++;
+            probes.set(index, probePcr(fragments[index], base, deadline).catch(function () { return NaN; }).then(function (v) {
+              if (!Number.isFinite(v)) failedProbes++;
+              return v;
+            }));
+          }
+          return probes.get(index);
+        });
+      }));
+      for (var range of batch) {
+        if (range && (!ranges.length || range[0] >= ranges[ranges.length - 1][1])) ranges.push(range);
+      }
+    }
+    return { ranges: ranges, probes: probeCount, failed: failedProbes,
+      stopped: deadline.aborted ? 'timeout' : !budget ? 'budget' : failedProbes ? 'probe-failed' : null };
+  }
+
+  async function filterPlaylist(text, base, signal) {
+    var t0 = Date.now();
+    if (!/^#EXT-X-ENDLIST\s*$/m.test(text)) return /^#EXTINF:/m.test(text) ? { report: { outcome: 'skip-live' } } : undefined;
+    var header = [], fragments = [], boundaries = [], pending = [], cues = null;
+    var start = 0, duration, cueStart = -1;
+    for (var line of text.split(/\r?\n/)) {
+      line = line.trim();
+      if (!line || line === '#EXT-X-ENDLIST') continue;
+      var tag = line.split(':', 1)[0];
+      if (/^#EXT-X-CUE-(OUT|IN|OUT-CONT)$/.test(tag)) {
+        if (!cues) cues = [];
+        if (tag === '#EXT-X-CUE-OUT' && cueStart < 0) cueStart = fragments.length;
+        else if (tag === '#EXT-X-CUE-IN' && cueStart >= 0 && fragments.length > cueStart) {
+          cues.push([cueStart, fragments.length]); cueStart = -1;
+        } else if (tag !== '#EXT-X-CUE-OUT-CONT' || cueStart < 0) return { report: { outcome: 'skip-tag', tag: tag } };
+      } else if (/^#(EXTM3U|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|INDEPENDENT-SEGMENTS|ALLOW-CACHE))$/.test(tag)) {
+        header.push(line);
+      } else if (/^#(EXTINF|EXT-X-(DISCONTINUITY|PROGRAM-DATE-TIME|BITRATE))$/.test(tag)) {
+        if (tag === '#EXTINF') duration = Number(line.slice(8).split(',', 1)[0]);
+        pending.push(line);
+      } else if (line.startsWith('#EXT')) {
+        // Do not cut tags with state across segments, such as KEY, MAP and BYTERANGE.
+        return { report: { outcome: 'skip-tag', tag: tag } };
+      } else if (!line.startsWith('#')) {
+        if (!Number.isFinite(duration) || duration <= 0) return;
+        if (fragments.length && pending.includes('#EXT-X-DISCONTINUITY')) boundaries.push(fragments.length);
+        fragments.push({ uri: line, tags: pending, start: start, duration: duration });
+        start += duration; duration = undefined; pending = [];
+      }
+    }
+    if (cueStart >= 0 || pending.length || !fragments.length) return;
+    var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal);
+    var ranges = pcr.ranges, ms = Date.now() - t0;
+    if (signal.aborted) return;
+    if (!ranges.length) {
+      return { report: { outcome: pcr.stopped || 'clean', method: cues ? 'cue' : boundaries.length >= 2 ? 'pcr' : null,
+        fragments: fragments.length, boundaries: boundaries.length, probes: pcr.probes, failed: pcr.failed, removed: 0, ranges: 0, ms: ms } };
+    }
+    var output = header.slice(), end = 0, n = 0, kept = 0;
+    for (var i = 0; i < fragments.length; i++) {
+      if (ranges[n] && i === ranges[n][0]) { end = ranges[n++][1]; }
+      if (i < end) continue;
+      var f = fragments[i];
+      if (kept && i === end && !f.tags.includes('#EXT-X-DISCONTINUITY')) output.push('#EXT-X-DISCONTINUITY');
+      output.push(...f.tags, f.uri); kept++;
+    }
+    if (kept) return {
+      text: output.concat('#EXT-X-ENDLIST', '').join('\n'), count: ranges.length,
+      report: { outcome: 'filtered', method: cues ? 'cue' : 'pcr', fragments: fragments.length,
+        boundaries: boundaries.length, probes: pcr.probes, removed: fragments.length - kept, ranges: ranges.length, ms: ms }
+    };
+  }
+
+  window.tvbHlsPlaylistLoader = function (player, playOriginal) {
+    var singleTimeline = true, notice, noticeTimer;
+    function dismissNotice() {
+      clearTimeout(noticeTimer);
+      if (notice) { notice.remove(); notice = null; }
+    }
+    return class extends window.Hls.DefaultConfig.loader {
+      static dismissNotice() { dismissNotice(); }
+      abort() { if (this.filterSignal) this.filterSignal.abort(); super.abort(); }
+      destroy() { if (this.filterSignal) this.filterSignal.abort(); super.destroy(); }
+      load(context, config, callbacks) {
+        if (context.type !== 'manifest' && context.type !== 'level') return super.load(context, config, callbacks);
+        var controller = this.filterSignal = new AbortController();
+        super.load(context, config, Object.assign({}, callbacks, { onSuccess: async function (response, stats, ctx, networkDetails) {
+          var text = response.data, filtered;
+          if (typeof text === 'string' && context.type === 'manifest') {
+            // Do not shorten one track independently of another track or variant.
+            singleTimeline = (text.match(/^#EXT-X-STREAM-INF:/gm) || []).length <= 1 && !/^#EXT-X-MEDIA:.*(?:,|:)URI=/m.test(text);
+            if (!singleTimeline) reportAdFilter({ outcome: 'skip-multi' });
+          }
+          if (singleTimeline && typeof text === 'string') {
+            var base = response.url || ctx.url;
+            if (typeof location !== 'undefined') base = new URL(base, location.href).href;
+            filtered = await filterPlaylist(text, base, controller.signal).catch(function () {});
+          }
+          if (controller.signal.aborted) return;
+          if (filtered && filtered.report) reportAdFilter(filtered.report);
+          if (filtered && filtered.text) {
+            response.data = filtered.text;
+            dismissNotice();
+            notice = document.createElement('div');
+            notice.className = 'ext-ad-notice';
+            notice.textContent = '已过滤视频中广告(' + filtered.count + '条)';
+            var button = document.createElement('button');
+            button.type = 'button'; button.textContent = '撤销';
+            button.onclick = function () { dismissNotice(); reportAdFilter({ outcome: 'undo' }); playOriginal(); };
+            notice.appendChild(button);
+            player.appendChild(notice);
+            noticeTimer = setTimeout(dismissNotice, 10000);
+          }
+          callbacks.onSuccess(response, stats, ctx, networkDetails);
+        } }));
+      }
+    };
+  };
+
   var detailPosters = new WeakMap(), historyPosters = new WeakMap();
   function confirmPoster(state, image, url) {
     if (!image) return;
@@ -115,6 +304,10 @@
     '.ext-web-fs>#pl video{object-fit:contain}' +
     '.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}' +
     '.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}' +
+    '.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));padding:4px 9px;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}' +
+    '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
+    '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
   document.head.appendChild(css);
@@ -147,20 +340,81 @@
   }
 
   var defaultTitle = document.title;
+  var headerClock = $('#clock');
+  function syncFullscreenClock() {
+    var clock = $('.ext-fs-clock');
+    if (!clock) return;
+    var now = new Date();
+    var text = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    if (clock.textContent !== text) clock.textContent = text;
+  }
+  if (headerClock) new MutationObserver(syncFullscreenClock).observe(headerClock, { childList: true });
   document.addEventListener('loadedmetadata', function (e) {
     if (e.target.id !== 'vd') return;
     var rate = $('#bRate');
-    if (rate) e.target.playbackRate = Number(rate.value);
+    if (rate) try { e.target.playbackRate = Number(rate.value); } catch (_) { rate.value = String(e.target.playbackRate); }
   }, true);
-  document.addEventListener('ratechange', function (e) {
-    var video = e.target;
-    // Loading a new source can reset playbackRate before metadata is available.
-    if (video.id !== 'vd' || !video.readyState) return;
-    var rate = $('#bRate'), speed = video.playbackRate;
+  function episodeNumber(name) {
+    var text = name.replace(/\[.*?\]|\(.*?\)/g, '').replace(/\b(?:19|20)\d{2}\b/g, '')
+      .replace(/2160p|1080p|720p|480p|4k|h26[45]|x26[45]|mp4/g, '');
+    var match = text.match(/(?:ep|第|e|[-.\s])\s?(\d{1,4})/);
+    var digits = match ? match[1] : text.replace(/\D+/g, '');
+    return digits && Number(digits) <= 2147483647 ? Number(digits) : -1;
+  }
+  function resumeEpisode(eps, name) {
+    if (eps.length === 1) return 0;
+    name = String(name || '').toLowerCase();
+    var number = episodeNumber(name), best = 0, selected = -1;
+    eps.forEach(function (ep, i) {
+      var title = String(ep.name || '').toLowerCase();
+      var score = title === name ? 100 : number !== -1 && episodeNumber(title) === number ? 80 :
+        number === -1 && name.length >= 2 && title.includes(name) ? 70 :
+        number === -1 && title.length >= 2 && name.includes(title) ? 60 : 0;
+      if (score > best) { best = score; selected = i; }
+    });
+    return selected;
+  }
+  function findLineEpisode(lines, name) {
+    for (var i = 0; i < lines.length; i++) {
+      var ei = resumeEpisode(lines[i].eps, name);
+      if (ei >= 0) return { li: i, ei: ei };
+    }
+    return null;
+  }
+  window.tvbResumeEpisode = resumeEpisode;
+  window.tvbFindEpisode = findLineEpisode;
+  window.tvbRestoreHistory = function (player, history) {
+    if (!history) return 0;
+    window.tvbSetRatePicker(history.playback_rate || 1);
+    if (history.site === player.repo + '|' + player.site && String(history.vod_id) === String(player.id)) {
+      var line = player.lines.findIndex(function (line) { return line.flag === history.flag; });
+      if (line >= 0) player.li = line;
+    }
+    var episode = resumeEpisode(player.lines[player.li].eps, history.ep_name);
+    if (episode < 0) {
+      var found = findLineEpisode(player.lines, history.ep_name);
+      if (found) { player.li = found.li; episode = found.ei; }
+    }
+    player.ei = Math.max(0, episode);
+    if (episode < 0) return 0;
+    var pos = history.position || 0;
+    return history.duration > 0 && pos >= history.duration - 8 ? 0 : pos;
+  };
+  window.tvbStartPosition = function (position, history, source) {
+    var opening = history && history.opening;
+    return Math.max(0, source.resumePosition ?? position ?? 0, opening >= 0 && opening != null ? opening : source.autoOpening || 0);
+  };
+  window.tvbSetRatePicker = function (speed) {
+    var rate = $('#bRate');
     if (!rate || !Number.isFinite(speed) || speed <= 0) return;
     var value = String(speed);
     if (!rate.querySelector('option[value="' + value + '"]')) rate.add(new Option(value + 'x', value));
     rate.value = value;
+  };
+  document.addEventListener('ratechange', function (e) {
+    var video = e.target;
+    // Loading a new source can reset playbackRate before metadata is available.
+    if (video.id === 'vd' && video.readyState) window.tvbSetRatePicker(video.playbackRate);
   }, true);
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement) return;
@@ -180,6 +434,12 @@
       rate.add(new Option('1.75x', '1.75'), rate.querySelector('option[value="2"]'));
     }
     var player = $('#pl'), fullscreen = $('#bFs');
+    if (player && !$('.ext-fs-clock', player)) {
+      var clock = document.createElement('span');
+      clock.className = 'ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
+      player.appendChild(clock);
+      syncFullscreenClock();
+    }
     if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
       var button = document.createElement('button');
       button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';

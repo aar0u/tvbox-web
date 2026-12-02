@@ -56,6 +56,7 @@ function toFongmi(row, repoId, cid) {
     key: [siteKey, row.vod_id, cid].join(SYMBOL), vodName: row.vod_name, vodPic: row.vod_pic, vodFlag: row.flag,
     vodRemarks: row.ep_name, episodeUrl: '', createTime: row.updated,
     position: Math.round(row.position * 1000), duration: Math.round(row.duration * 1000), cid,
+    ...(row.opening == null ? {} : { opening: row.opening === -1 ? -1 : Math.round(row.opening * 1000) }),
   };
 }
 
@@ -111,9 +112,9 @@ async function sendHistory(device, cfg, force) {
 async function receiveHistory(targets, cfg, force) {
   const repoId = repoFor(cfg), uid = syncUser();
   const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
-  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=excluded.vod_pic,flag=excluded.flag,ep_index=excluded.ep_index,
-    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated`);
+    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,opening=excluded.opening`);
   const sec = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n / 1000 : 0; }; // C.TIME_UNSET -> 0
   let n = 0;
   db.exec('BEGIN');
@@ -127,7 +128,8 @@ async function receiveHistory(targets, cfg, force) {
       const site = repoId + '|' + siteKey;
       const cur = get.get(uid, site, vodId);
       if (cur && cur.updated >= created) continue;
-      put.run(uid, site, vodId, String(h.vodName || ''), String(h.vodPic || ''), String(h.vodFlag || ''), 0, String(h.vodRemarks || ''), sec(h.position), sec(h.duration), created);
+      const opening = h.opening === -1 ? -1 : Number.isSafeInteger(h.opening) && h.opening >= 0 ? h.opening / 1000 : null;
+      put.run(uid, site, vodId, String(h.vodName || ''), String(h.vodPic || ''), String(h.vodFlag || ''), 0, String(h.vodRemarks || ''), sec(h.position), sec(h.duration), created, opening);
       n++;
     }
     db.exec('COMMIT');
