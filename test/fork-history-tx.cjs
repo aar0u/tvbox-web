@@ -11,6 +11,8 @@ delete process.env.FONGMI_USER;
 (async () => {
   try {
     const { db } = require('../server/db');
+    const { migrate, dedupe } = require('../server/ext/history');
+    migrate();
     const { onSync, receiveHistory } = require('../server/ext/fongmi');
     const URL_ = 'http://fork-test.invalid/tv';
     db.prepare('INSERT INTO users(username,pw,is_admin,created) VALUES(?,?,1,?)').run('admin', 'x', Date.now());
@@ -34,6 +36,24 @@ delete process.env.FONGMI_USER;
     assert.equal(db.prepare('SELECT COUNT(*) n FROM configs').get().n, 1);
     assert.deepEqual(rows().map((r) => r.vod_id), ['a']);
     console.log('ok mode=2 ignores device and force and exports without writing');
+
+    const titleRows = db.prepare('SELECT site,opening,playback_rate FROM history WHERE vod_name=? ORDER BY updated DESC');
+    for (const [opening, duration, expected, expectedRate] of [
+      [undefined, 6600000, 30000, 1.5], [0, 7200000, 0, 1.5], [-1, 7200000, -1, 1.5],
+      [undefined, 90000, undefined, null], [undefined, 0, undefined, null],
+    ]) {
+      const title = `Opening ${opening} ${duration}`;
+      await receiveHistory([
+        { key: 's@@@opening-old', vodName: title, createTime: now, opening: 30000, duration: 7200000 },
+        { key: 'fallback@@@opening-new', vodName: title, createTime: now + 1, opening, duration },
+      ], cfg, false);
+      db.prepare('UPDATE history SET playback_rate=1.5 WHERE vod_id=?').run('opening-old');
+      dedupe(1);
+      assert.deepEqual(titleRows.all(title).map(r => [r.site, r.opening, r.playback_rate]),
+        [[cid + '|fallback', expected > 0 ? expected / 1000 : expected ?? null, expectedRate]]);
+      assert.equal((await pull(cfg)).targets.find(r => r.vodName === title).opening, expected);
+      db.prepare('DELETE FROM history WHERE vod_name=?').run(title);
+    }
 
     // force + a target that throws mid-batch: the delete and the partial writes roll back together
     const boom = { key: 's@@@b', createTime: now + 1, get vodName() { throw new Error('boom'); } };

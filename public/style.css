@@ -114,7 +114,7 @@ html,body{background:var(--bg);color:var(--tx);font-family:"Inter","SF Pro Displ
 body{background:radial-gradient(1200px 600px at 80% -10%,rgba(255,61,104,.10),transparent 60%),radial-gradient(900px 500px at -10% 10%,rgba(80,120,255,.08),transparent 60%),var(--bg);background-attachment:fixed;min-height:100vh}
 a{color:#ffb4c4}
 button{background:var(--grad);border-radius:999px;padding:8px 18px;font-weight:600;box-shadow:0 6px 18px rgba(255,61,104,.25);transition:transform .15s,box-shadow .15s,filter .15s}
-button:hover{transform:translateY(-1px);filter:brightness(1.08)}
+button:hover{filter:brightness(1.08)}
 button.ghost,.pbtns button{background:rgba(255,255,255,.08);box-shadow:none;border:1px solid var(--line)}
 input,select{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px}
 input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(255,61,104,.18)}

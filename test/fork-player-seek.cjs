@@ -13,12 +13,23 @@ function player() {
   const timers = new Map(), failures = [], reports = [];
   const video = { currentTime: 24, seeking: false, paused: false, play: () => Promise.resolve(), addEventListener() {},
     dispatchEvent(e) { reports.push(e.detail); } };
-  const P = { playToken: 1 };
+  const P = { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] };
   vm.runInNewContext(attach + "\nattach({ url: '/movie.mp4', type: 'file', mode: 'direct' }, 0, 1);", {
     P, video, destroyEngine() {}, msg() {}, onFail: why => failures.push(why),
+    window: {}, curEpName: () => '01', probeLines() {}, probeSrcs() {},
     CustomEvent: class { constructor(_type, { detail }) { this.detail = detail; } }, Date: { now: () => now },
     setTimeout(fn, delay) { timers.set(++id, { fn, at: now + delay }); return id; }, clearTimeout: key => timers.delete(key)
   });
+  P.ei = 1;
+  video.duration = 60;
+  P.resumeAt = 58;
+  video.onloadedmetadata();
+  assert.equal(P.media.index, 0, 'metadata belongs to the attached episode, not the pending selection');
+  assert.equal(video.currentTime, 24, 'do not seek past the end-of-video guard');
+  P.media = null; P.playToken = 2;
+  video.onloadedmetadata();
+  assert.equal(P.media, null, 'stale loadedmetadata cannot restore old media');
+  P.playToken = 1;
   video.onplaying();
   return { video, failures, reports, advance(ms) {
     const end = now + ms;
@@ -60,6 +71,34 @@ function player() {
   advance(4000);
   assert.deepEqual(failures, ['播放卡住']);
   assert.deepEqual(reports.map(r => r.why), ['播放卡住']);
+}
+
+{
+  for (const [totalduration, token, expectedStart, expectedRestart] of [[60, 1, 0, [0]], [60, 2, 90, []], [120, 1, 90, []]]) {
+    const restarted = [], handlers = {};
+    class Hls {
+      static isSupported() { return true; }
+      static Events = { DESTROYING: 'd', LEVEL_UPDATED: 'u', ERROR: 'e', MANIFEST_PARSED: 'm' };
+      static ErrorTypes = { MEDIA_ERROR: 'me' };
+      constructor(cfg) { this.cfg = cfg; }
+      once(ev, fn) { handlers[ev] = fn; }
+      on() {}
+      loadSource() {}
+      attachMedia() {}
+      startLoad(pos) { restarted.push(pos); }
+    }
+    const P = { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] };
+    vm.runInNewContext(attach + "\nattach({ url: '/short.m3u8', type: 'hls', mode: 'direct' }, 90, 1);", {
+      P, Hls, window: { Hls }, video: { addEventListener() {}, play: () => Promise.resolve() },
+      useNativeHls: () => false, destroyEngine() {}, msg() {}, onFail() {}, curEpName: () => '01',
+      setTimeout() {}, clearTimeout() {}
+    });
+    assert.equal(P.hls.cfg.startPosition, 90);
+    P.playToken = token;
+    handlers.u('u', { details: { live: false, totalduration } });
+    assert.equal(P.resumeAt, expectedStart);
+    assert.deepEqual(restarted, expectedRestart);
+  }
 }
 
 console.log('Player seek checks passed');
