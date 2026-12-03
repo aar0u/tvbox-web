@@ -264,6 +264,7 @@
         if (s.seek) s.seek.active = false;
         s.position = v.currentTime;
       }
+      if (event === 'emptied' || event === 'timeupdate' || event === 'seeked') syncFullscreenClock();
       if (event !== 'tvb:play-failure') return;
       var seek = s.seek, d = e.detail, why = d.why;
       var reason = playReasons[why] || (why.indexOf('HLS ') === 0 ? 'hls' : why.indexOf('FLV ') === 0 ? 'flv' : 'media-error');
@@ -304,9 +305,13 @@
     '.ext-web-fs>#pl video{object-fit:contain}' +
     '.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}' +
     '.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}' +
-    '.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));padding:4px 9px;border-radius:8px;background:rgba(0,0,0,.72);color:#fff;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}' +
+    '.qb.ext-fs-clock{display:none;z-index:5;left:auto;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));padding:6px 12px;line-height:18px;font-variant-numeric:tabular-nums}' +
     '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
     '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
+    '#pl .ov{padding-top:48px}' +
+    // Intentional: hide the idle 0px .qb-dot gap while playing, but keep the paused pulse as-is (do not restore max-width).
+    'body.watching .player:hover .qb.mini .qb-dot{display:none}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(:hover):not(.show)>.qb.mini{opacity:0;pointer-events:none}' +
     ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
@@ -341,16 +346,24 @@
 
   var defaultTitle = document.title;
   var headerClock = $('#clock');
+  function fmtClockTime(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
+  }
   function syncFullscreenClock() {
     var clock = $('.ext-fs-clock');
     if (!clock) return;
     var now = new Date();
-    var text = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var time = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var v = $('#vd'), prog = v && Number.isFinite(v.duration) && v.duration > 0 ? fmtClockTime(v.currentTime) + ' / ' + fmtClockTime(v.duration) + ' · ' : '';
+    var text = prog + time;
     if (clock.textContent !== text) clock.textContent = text;
   }
   if (headerClock) new MutationObserver(syncFullscreenClock).observe(headerClock, { childList: true });
   document.addEventListener('loadedmetadata', function (e) {
     if (e.target.id !== 'vd') return;
+    syncFullscreenClock();
     var rate = $('#bRate');
     if (rate) try { e.target.playbackRate = Number(rate.value); } catch (_) { rate.value = String(e.target.playbackRate); }
   }, true);
@@ -436,7 +449,7 @@
     var player = $('#pl'), fullscreen = $('#bFs');
     if (player && !$('.ext-fs-clock', player)) {
       var clock = document.createElement('span');
-      clock.className = 'ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
+      clock.className = 'qb ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
       player.appendChild(clock);
       syncFullscreenClock();
     }
