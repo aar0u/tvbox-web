@@ -548,11 +548,11 @@
         setTimeout(function () { pl.classList.remove('show'); }, 2500);
       });
     })();
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     function onKey(e) {
       if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
       if (e.key === 'ArrowRight') { video.currentTime += 10; } else if (e.key === 'ArrowLeft') { video.currentTime -= 10; }
-      else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
+      else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { if (video.paused) video.play().catch(function () { }); else video.pause(); } }
       else if (e.key === 'f') fullscreen();
     }
 
@@ -759,20 +759,30 @@
     function useNativeHls() { return !!video.canPlayType('application/vnd.apple.mpegurl') && (IS_IOS || !(window.Hls && Hls.isSupported())); }
     function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
 
-    function attach(src, startAt, token, original) {
+    function attach(src, startAt, token, original, resumeRetry) {
       destroyEngine();
       var url = src.url;
       var media = { site: P.repo + '|' + P.site, id: P.id, vod: P.vod, flag: P.lines[P.li].flag, index: P.ei, name: curEpName(), token: token };
-      P.resumeAt = !original && window.tvbStartPosition ? window.tvbStartPosition(startAt, P.history, src) : startAt || 0;
-      var started = false;
+      P.resumeAt = !original && !resumeRetry && window.tvbStartPosition ? window.tvbStartPosition(startAt, P.history, src) : startAt || 0;
+      var started = false, wasPaused = false, failedWhilePaused = false;
+      function refreshOnResume() {
+        var pos = video.currentTime;
+        destroyEngine();
+        playCurrent(pos, 'resume', false, original);
+      }
       var fail = function (why, waitCount) {
-        if (token !== P.playToken) return;
+        if (P.destroyed || token !== P.playToken) return;
         if (!P.destroyed && !P.switching) video.dispatchEvent(new CustomEvent('tvb:play-failure', { bubbles: true, detail: {
           why: why, waits: waitCount,
           started: started, transport: src.mode, proxySegments: src.sp, mediaType: src.type
         } }));
+        if (wasPaused && !video.ended) {
+          if (video.paused) failedWhilePaused = true;
+          else refreshOnResume();
+          return;
+        }
         // direct link failed in this browser (geo/IP-bound sign, DNS, CORS): retry the same source through the router once
-        if (src.mode === 'direct' && !started) { proxySet(P.site); toast('直连失败，改由中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
+        if (src.mode === 'direct' && !started && !resumeRetry) { proxySet(P.site); toast('直连失败，改由中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
         onFail(why, started ? undefined : startAt);
       };
       P.startTimer = setTimeout(function () { if (!started) fail('加载超时'); }, 25000);
@@ -820,8 +830,14 @@
       }
       // stall watchdog
       var lastPos = -1, stallSince = 0, waits = [];
+      video.onpause = function () { if (started && token === P.playToken && P.media && !video.ended) wasPaused = true; };
+      video.onplay = function () {
+        if (P.destroyed || token !== P.playToken || !wasPaused) return;
+        waits.length = 0; lastPos = video.currentTime; stallSince = 0;
+        if (failedWhilePaused) refreshOnResume();
+      };
       video.onseeking = function () { if (token !== P.playToken) return; waits.length = 0; lastPos = video.currentTime; stallSince = 0; };
-      video.onwaiting = function () { if (!started || token !== P.playToken || video.seeking) return; var t = Date.now(); waits.push(t); waits = waits.filter(function (x) { return t - x < 90000; }); if (waits.length >= 5) { var count = waits.length; waits = []; fail('频繁卡顿', count); } };
+      video.onwaiting = function () { if (!started || token !== P.playToken || video.seeking || video.paused) return; var t = Date.now(); waits.push(t); waits = waits.filter(function (x) { return t - x < 90000; }); if (waits.length >= 5) { var count = waits.length; waits = []; fail('频繁卡顿', count); } };
       var check = function () {
         if (token !== P.playToken) return;
         if (!video.paused && started) {
@@ -851,7 +867,8 @@
       var token = ++P.playToken;
       msg('解析中…'); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
-      return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy), { timeout: 50000 }).then(function (src) {
+      var resumeRetry = reason === 'resume';
+      return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy) + (resumeRetry ? '&nocache=1' : ''), { timeout: 50000 }).then(function (src) {
         if (token !== P.playToken) return;
         var gq = src.res ? resQ(src.res.w, src.res.h) : resGet(P.site, line.flag);
         if (src.res) resSet(P.site, line.flag, gq);
@@ -859,7 +876,7 @@
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
         msg('加载视频…');
-        attach(src, startAt, token, original);
+        attach(src, startAt, token, original, resumeRetry);
       }).catch(function (e) { if (token === P.playToken) onFail(e.message, startAt || 0); });
     }
 
@@ -1077,7 +1094,7 @@
 
     cleanup = function () {
       P.destroyed = true; document.body.classList.remove('watching'); if (P.afStop) P.afStop(); saveHistory(true); destroyEngine();
-      document.removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onHide);
+      document.removeEventListener('keydown', onKey, true); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onHide);
     };
   }
 
