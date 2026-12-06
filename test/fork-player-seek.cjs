@@ -8,14 +8,15 @@ const vm = require('node:vm');
 const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const attach = app.slice(app.indexOf('    function attach('), app.indexOf("    video.addEventListener('timeupdate',"));
 
-function player() {
+function player(retry = false) {
   let now = 1000, id = 0;
-  const timers = new Map(), failures = [], reports = [];
+  const timers = new Map(), failures = [], reports = [], retries = [];
   const video = { currentTime: 24, seeking: false, paused: false, play: () => Promise.resolve(), addEventListener() {},
     dispatchEvent(e) { reports.push(e.detail); } };
   const P = { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] };
-  vm.runInNewContext(attach + "\nattach({ url: '/movie.mp4', type: 'file', mode: 'direct' }, 0, 1);", {
+  vm.runInNewContext(attach + "\nattach({ url: '/movie.mp4', type: 'file', mode: 'direct' }, 0, 1, false, retry);", {
     P, video, destroyEngine() {}, msg() {}, onFail: why => failures.push(why),
+    retry, playCurrent(pos, reason) { retries.push([pos, reason]); P.playToken++; },
     window: {}, curEpName: () => '01', probeLines() {}, probeSrcs() {},
     CustomEvent: class { constructor(_type, { detail }) { this.detail = detail; } }, Date: { now: () => now },
     setTimeout(fn, delay) { timers.set(++id, { fn, at: now + delay }); return id; }, clearTimeout: key => timers.delete(key)
@@ -30,8 +31,9 @@ function player() {
   video.onloadedmetadata();
   assert.equal(P.media, null, 'stale loadedmetadata cannot restore old media');
   P.playToken = 1;
+  video.onloadedmetadata();
   video.onplaying();
-  return { video, failures, reports, advance(ms) {
+  return { video, failures, reports, retries, advance(ms) {
     const end = now + ms;
     while (timers.size) {
       const [key, timer] = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
@@ -42,6 +44,27 @@ function player() {
     }
     now = end;
   } };
+}
+
+for (const failedWhilePaused of [true, false]) {
+  const { video, failures, retries, advance } = player();
+  video.paused = true;
+  video.onpause();
+  advance(60000);
+  if (failedWhilePaused) video.onerror();
+  assert.deepEqual(retries, [], 'do not reload while the viewer is paused');
+  video.paused = false;
+  video.onplay();
+  if (!failedWhilePaused) advance(16000);
+  assert.deepEqual(retries, [[24, 'resume']]);
+  assert.deepEqual(failures, []);
+}
+
+{
+  const { video, failures, retries } = player(true);
+  video.onerror();
+  assert.deepEqual(retries, []);
+  assert.deepEqual(failures, ['播放错误'], 'use ordinary failover if the refreshed address also fails');
 }
 
 {
