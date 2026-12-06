@@ -293,7 +293,7 @@ function rewriteM3u8(text, base, headers, segProxy, up) {
 
 function sendErr(res, code, msg) { if (!res.headersSent) { res.writeHead(code, { 'Content-Type': 'text/plain', 'Access-Control-Allow-Origin': '*' }); } res.end(msg); }
 
-async function handleProxy(req, res, kind, tok) {
+async function handleProxy(req, res, kind, tok, filter) {
   const t = untoken(tok);
   if (!t) return sendErr(res, 403, 'bad token');
   const headers = Object.assign({}, t.h || {});
@@ -314,8 +314,11 @@ async function handleProxy(req, res, kind, tok) {
           segProxy = !(await hasCors(su));
         }
       }
-      const out = rewriteM3u8(body, r.url, headers, segProxy, up && !segProxy);
-      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+      const hdr = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' };
+      const playlist = filter && segProxy ? await require('./ext/hls-filter').filterResponse(body, r.url, res, hdr, new URL(t.u).origin === new URL(r.url).origin ? headers : null) : body;
+      if (res.destroyed) return;
+      const out = rewriteM3u8(playlist, r.url, headers, segProxy, up && !segProxy);
+      res.writeHead(200, hdr);
       return res.end(out);
     }
     // file / segment: stream with Range passthrough, no buffering
