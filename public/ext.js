@@ -305,17 +305,18 @@
     '.ext-web-fs>#pl video{object-fit:contain}' +
     '.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}' +
     '.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}' +
-    '.qb.ext-fs-clock{display:none;z-index:5;left:auto;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));padding:6px 12px;line-height:18px;font-variant-numeric:tabular-nums}' +
+    '.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));color:rgba(255,255,255,.8);font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;pointer-events:none}' +
     '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
     '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
-    '#pl .ov{padding-top:48px}' +
-    // Intentional: hide the idle 0px .qb-dot gap while playing, but keep the paused pulse as-is (do not restore max-width).
-    'body.watching .player:hover .qb.mini .qb-dot{display:none}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.ov{opacity:0}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini{padding:5px 10px 5px 6px;gap:7px;opacity:.82}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini b{opacity:.85}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini .qb-net{max-width:0;opacity:0}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini .qb-dot{display:none}' +
+    '.ext-player-overlays{position:absolute;inset:0 0 auto;pointer-events:none}' +
+    '#pl .ext-player-overlays>.ov{position:static}' +
+    '#pl .ext-player-overlays>#qb{position:relative;width:fit-content}' +
+    '#pl:is(:hover,.show):not(:is(:fullscreen,:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active,.show)) #qb{top:0}' +
+    'body.watching #qb .qb-dot{display:none}' +
+    '#pl:not(:hover):not(.show) .ext-player-overlays>.ov,' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active):not(.show) .ext-player-overlays>.ov,' +
+    '#pl:not(.ext-pointer-active) #qb.ext-badge-idle{display:none}' +
+    '#pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}' +
     ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
@@ -438,15 +439,20 @@
     var exit = $('.ext-web-fs .ext-web-fs-btn');
     if (exit) { e.preventDefault(); exit.click(); }
   });
-  function fullscreenActivity(player) {
+  function playerActivity(player) {
     var idle;
-    function hide() { clearTimeout(idle); player.classList.remove('ext-fs-active'); }
-    function show() {
-      if ((document.fullscreenElement || document.webkitFullscreenElement) !== player && !player.parentElement.classList.contains('ext-web-fs')) return;
-      player.classList.add('ext-fs-active');
+    function hide() { clearTimeout(idle); player.classList.remove('ext-pointer-active', 'ext-cursor-idle'); }
+    function show(e) {
+      var hasCursor = e && (e.pointerType === 'mouse' || e.pointerType === 'pen');
+      player.classList.add('ext-pointer-active');
+      player.classList.remove('ext-cursor-idle');
       clearTimeout(idle);
-      idle = setTimeout(hide, 2500);
+      idle = setTimeout(function () {
+        player.classList.remove('ext-pointer-active');
+        if (hasCursor) player.classList.add('ext-cursor-idle');
+      }, 2500);
     }
+    player.addEventListener('pointerenter', show);
     player.addEventListener('pointermove', show);
     player.addEventListener('pointerdown', show);
     player.addEventListener('pointerleave', hide);
@@ -471,13 +477,13 @@
     var player = $('#pl'), fullscreen = $('#bFs');
     if (player && !$('.ext-fs-clock', player)) {
       var clock = document.createElement('span');
-      clock.className = 'qb ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
+      clock.className = 'ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
       player.appendChild(clock);
       syncFullscreenClock();
     }
     if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
       player.tabIndex = -1;
-      var focusPlayer = fullscreenActivity(player);
+      var focusPlayer = playerActivity(player);
       var button = document.createElement('button');
       button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
       button.onclick = function () {
