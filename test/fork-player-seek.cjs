@@ -99,6 +99,7 @@ for (const failedWhilePaused of [true, false]) {
 {
   for (const [totalduration, token, expectedStart, expectedRestart] of [[60, 1, 0, [0]], [60, 2, 90, []], [120, 1, 90, []]]) {
     const restarted = [], handlers = {};
+    let undo;
     class Hls {
       static isSupported() { return true; }
       static Events = { DESTROYING: 'd', LEVEL_UPDATED: 'u', ERROR: 'e', MANIFEST_PARSED: 'm' };
@@ -106,13 +107,15 @@ for (const failedWhilePaused of [true, false]) {
       constructor(cfg) { this.cfg = cfg; }
       once(ev, fn) { handlers[ev] = fn; }
       on() {}
-      loadSource() {}
+      loadSource(url) { this.url = url; }
       attachMedia() {}
       startLoad(pos) { restarted.push(pos); }
     }
     const P = { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] };
-    vm.runInNewContext(attach + "\nattach({ url: '/short.m3u8', type: 'hls', mode: 'direct' }, 90, 1);", {
-      P, Hls, window: { Hls }, video: { addEventListener() {}, play: () => Promise.resolve() },
+    const url = '/px/m/token/index.m3u8';
+    vm.runInNewContext(attach + "\nattach({ url, type: 'hls', mode: 'proxy-m3u8' }, 90, 1);", {
+      P, Hls, url, pl: {}, window: { Hls, tvbHlsPlaylistLoader(_player, callback) { undo = callback; return class FilterLoader {}; } },
+      video: { addEventListener() {}, play: () => Promise.resolve() },
       useNativeHls: () => false, destroyEngine() {}, msg() {}, onFail() {}, curEpName: () => '01',
       setTimeout() {}, clearTimeout() {}
     });
@@ -121,6 +124,12 @@ for (const failedWhilePaused of [true, false]) {
     handlers.u('u', { details: { live: false, totalduration } });
     assert.equal(P.resumeAt, expectedStart);
     assert.deepEqual(restarted, expectedRestart);
+    if (token === 1) {
+      assert.ok(P.hls.cfg.pLoader, 'normal playback uses the filter loader');
+      undo();
+      assert.equal(P.hls.cfg.pLoader, undefined, 'Undo bypasses the loader that adds the opt-in parameter');
+      assert.equal(P.hls.url, url, 'Undo loads the same proxy URL without the filter parameter');
+    }
   }
 }
 

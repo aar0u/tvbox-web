@@ -18,10 +18,10 @@
     return NaN;
   }
 
-  async function probePcr(fragment, base, signal) {
+  async function probePcr(fragment, base, signal, request) {
     var url = new URL(fragment.uri, base);
     if (!/^https?:$/.test(url.protocol)) return NaN;
-    var response = await fetch(url, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) });
+    var response = await request(url, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) });
     if ((response.status !== 200 && response.status !== 206) || !response.body) { if (response.body) await response.body.cancel(); return NaN; }
     var reader = response.body.getReader(), bytes = new Uint8Array(1024), size = 0;
     try {
@@ -64,7 +64,7 @@
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ kind: 'ad-filter' }, detail)) }).catch(function () {});
   }
 
-  async function pcrRanges(fragments, boundaries, base, signal) {
+  async function pcrRanges(fragments, boundaries, base, signal, request) {
     if (boundaries.length < 2) return { ranges: [], probes: 0, failed: 0, stopped: null };
     var deadline = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
     var ranges = [], probes = new Map(), budget = 64, probeCount = 0, failedProbes = 0;
@@ -77,7 +77,7 @@
           if (!probes.has(index)) {
             if (!candidateBudget || !budget || deadline.aborted) return Promise.resolve(NaN);
             candidateBudget--; budget--; probeCount++;
-            probes.set(index, probePcr(fragments[index], base, deadline).catch(function () { return NaN; }).then(function (v) {
+            probes.set(index, probePcr(fragments[index], base, deadline, request).catch(function () { return NaN; }).then(function (v) {
               if (!Number.isFinite(v)) failedProbes++;
               return v;
             }));
@@ -93,7 +93,28 @@
       stopped: deadline.aborted ? 'timeout' : !budget ? 'budget' : failedProbes ? 'probe-failed' : null };
   }
 
-  async function filterPlaylist(text, base, signal) {
+  function repeatConfirmedRanges(fragments, boundaries, ranges) {
+    var ends = new Set(boundaries);
+    var confirmed = new Map();
+    for (var [start, end] of ranges) {
+      if (end - start < 2) continue;
+      var uri = fragments[start].uri;
+      if (!confirmed.has(uri)) confirmed.set(uri, []);
+      confirmed.get(uri).push([start, end]);
+    }
+    for (var begin of boundaries) {
+      for (var [first, last] of confirmed.get(fragments[begin].uri) || []) {
+        var length = last - first, stop = begin + length;
+        if (!ends.has(stop) || ranges.some(function (range) { return begin < range[1] && stop > range[0]; })) continue;
+        var i = 0;
+        while (i < length && fragments[begin + i].uri === fragments[first + i].uri && fragments[begin + i].duration === fragments[first + i].duration) i++;
+        if (i === length) { ranges.push([begin, stop]); break; }
+      }
+    }
+    return ranges.sort(function (a, b) { return a[0] - b[0]; });
+  }
+
+  async function filterPlaylist(text, base, signal, request = fetch) {
     var t0 = Date.now();
     if (!/^#EXT-X-ENDLIST\s*$/m.test(text)) return /^#EXTINF:/m.test(text) ? { report: { outcome: 'skip-live' } } : undefined;
     var header = [], fragments = [], boundaries = [], pending = [], cues = null;
@@ -124,13 +145,15 @@
       }
     }
     if (cueStart >= 0 || pending.length || !fragments.length) return;
-    var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal);
+    if (!cues && request === null) return;
+    var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal, request);
     var ranges = pcr.ranges, ms = Date.now() - t0;
     if (signal.aborted) return;
     if (!ranges.length) {
       return { report: { outcome: pcr.stopped || 'clean', method: cues ? 'cue' : boundaries.length >= 2 ? 'pcr' : null,
         fragments: fragments.length, boundaries: boundaries.length, probes: pcr.probes, failed: pcr.failed, removed: 0, ranges: 0, ms: ms } };
     }
+    if (!cues) ranges = repeatConfirmedRanges(fragments, boundaries, ranges);
     var output = header.slice(), end = 0, n = 0, kept = 0;
     for (var i = 0; i < fragments.length; i++) {
       if (ranges[n] && i === ranges[n][0]) { end = ranges[n++][1]; }
@@ -146,6 +169,9 @@
     };
   }
 
+  // Node uses the same playlist filter before writing a proxy response.
+  if (typeof module !== 'undefined' && module.exports) { module.exports = filterPlaylist; return; }
+
   window.tvbHlsPlaylistLoader = function (player, playOriginal) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
@@ -158,6 +184,15 @@
       destroy() { if (this.filterSignal) this.filterSignal.abort(); super.destroy(); }
       load(context, config, callbacks) {
         if (context.type !== 'manifest' && context.type !== 'level') return super.load(context, config, callbacks);
+        var serverFilter = false;
+        if (singleTimeline && typeof location !== 'undefined') {
+          var url = new URL(context.url, location.href);
+          if (url.origin === location.origin && /^\/(?:px\/m|jp)\//.test(url.pathname)) {
+            if (!/[?&]__tvb_filter=1$/.test(url.search)) url.search += (url.search ? '&' : '?') + '__tvb_filter=1';
+            context.url = url.href;
+            serverFilter = true;
+          }
+        }
         var controller = this.filterSignal = new AbortController();
         super.load(context, config, Object.assign({}, callbacks, { onSuccess: async function (response, stats, ctx, networkDetails) {
           var text = response.data, filtered;
@@ -166,15 +201,20 @@
             singleTimeline = (text.match(/^#EXT-X-STREAM-INF:/gm) || []).length <= 1 && !/^#EXT-X-MEDIA:.*(?:,|:)URI=/m.test(text);
             if (!singleTimeline) reportAdFilter({ outcome: 'skip-multi' });
           }
-          if (singleTimeline && typeof text === 'string') {
+          var report = serverFilter && networkDetails && networkDetails.getResponseHeader && networkDetails.getResponseHeader('X-TVB-HLS-Filter');
+          if (report) try { report = JSON.parse(report); } catch (_) { report = null; }
+          if (report && report.outcome) {
+            filtered = { report: report, count: report.outcome === 'filtered' ? report.ranges : 0 };
+          }
+          if (singleTimeline && typeof text === 'string' && (!filtered || ['probe-failed', 'timeout', 'budget'].includes(report.outcome))) {
             var base = response.url || ctx.url;
             if (typeof location !== 'undefined') base = new URL(base, location.href).href;
-            filtered = await filterPlaylist(text, base, controller.signal).catch(function () {});
+            filtered = (await filterPlaylist(text, base, controller.signal).catch(function () {})) || filtered;
           }
           if (controller.signal.aborted) return;
           if (filtered && filtered.report) reportAdFilter(filtered.report);
-          if (filtered && filtered.text) {
-            response.data = filtered.text;
+          if (filtered && filtered.count) {
+            if (filtered.text) response.data = filtered.text;
             dismissNotice();
             notice = document.createElement('div');
             notice.className = 'ext-ad-notice';

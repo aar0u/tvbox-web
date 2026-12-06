@@ -308,7 +308,7 @@ route('GET', A + '/api/stats', async (req, res) => {
 
 // ---------- spider-runtime passthrough (jar spiders' local proxy) ----------
 const httpMod = require('node:http'), httpsMod = require('node:https');
-function jarProxy(req, res, rest) {
+function jarProxy(req, res, rest, filter) {
   const base = sites.runtimeUrl();
   if (!base) return json(res, { error: 'spider-runtime 未配置' }, 503);
   const target = new URL(base + '/' + rest);
@@ -324,9 +324,10 @@ function jarProxy(req, res, rest) {
     if (hdr.location) hdr.location = require('./ext/jp').toJp(hdr.location);
     if (/mpegurl/i.test(ct)) {
       // rewrite nested local-proxy links inside playlists
-      const chunks = []; ur.on('data', c => chunks.push(c)); ur.on('end', () => {
-        const body = require('./ext/jp').toJp(Buffer.concat(chunks).toString('utf8'), true);
-        delete hdr['content-length']; res.writeHead(ur.statusCode, hdr); res.end(body);
+      const chunks = []; ur.on('data', c => chunks.push(c)); ur.on('end', async () => {
+        let body = require('./ext/jp').toJp(Buffer.concat(chunks).toString('utf8'), true);
+        if (filter && ur.statusCode === 200) body = await require('./ext/hls-filter').filterResponse(body, target.href, res, hdr);
+        if (!res.destroyed) { delete hdr['content-length']; res.writeHead(ur.statusCode, hdr); res.end(body); }
       });
       return;
     }
@@ -380,7 +381,7 @@ const server = http.createServer(async (req, res) => {
       const m = /^\/px\/(m|f)\/([^/]+)/.exec(p);
       if (!m) return notFound(res);
       if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range' }); return res.end(); }
-      return play.handleProxy(req, res, m[1], m[2]);
+      return play.handleProxy(req, res, m[1], m[2], m[1] === 'm' && req.method === 'GET' && require('./ext/hls-filter').optIn.test(url.search));
     }
     if (p === '/img') {
       if (!currentUser(req)) { res.writeHead(401); return res.end(); }
@@ -391,7 +392,9 @@ const server = http.createServer(async (req, res) => {
       if (!ju) return json(res, { error: '未登录' }, 401);
       // jar config pages (/jp/proxy?do=push) hold cloud-drive cookies: admins only
       if (url.searchParams.get('do') === 'push' && !ju.is_admin) return json(res, { error: '需要管理员权限' }, 403);
-      return jarProxy(req, res, p.slice(4) + (url.search || ''));
+      const optIn = require('./ext/hls-filter').optIn;
+      const filter = req.method === 'GET' && url.searchParams.get('do') !== 'push' && optIn.test(url.search);
+      return jarProxy(req, res, p.slice(4) + (filter ? url.search.replace(optIn, '') : url.search), filter);
     }
     for (const r of routes) {
       if (r.method !== req.method) continue;

@@ -4,7 +4,10 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
+const { EventEmitter } = require('node:events');
 const { register } = require('../server/ext/player-diagnostics');
+const { filterResponse } = require('../server/ext/hls-filter');
+const { UA_PC } = require('../server/util');
 const extension = readFileSync(require.resolve('../public/ext.js'), 'utf8');
 
 function tsSample(seconds) {
@@ -16,24 +19,27 @@ function tsSample(seconds) {
   return bytes;
 }
 
-test('HLS receives confirmed ads removed before playback and unsupported lists unchanged', async () => {
+test('HLS receives confirmed ads removed before playback and unsupported lists unchanged', async t => {
   const source = extension.slice(extension.indexOf('  function readPcr('), extension.indexOf('  var detailPosters'));
+  let requested;
   const window = { Hls: { DefaultConfig: { loader: class {
-    load(ctx, _config, callbacks) { callbacks.onSuccess({ data: ctx.text }, {}, ctx); }
+    load(ctx, _config, callbacks) { requested = ctx.url; callbacks.onSuccess({ data: ctx.text }, {}, ctx, ctx.network); }
   } } } };
   const clocks = [100, 104, 0, 4, 8, 108, 112];
   let action, restored = false, inFlight = 0, peak = 0;
   const player = { appendChild: notice => { action = notice.button; } };
-  runInNewContext(source, { window, URL, AbortController, AbortSignal, setTimeout() {}, clearTimeout() {},
+  const location = new URL('https://tvbox.invalid/');
+  runInNewContext('(function () {\n' + source + '\n})();', { window, URL, location, AbortController, AbortSignal, setTimeout() {}, clearTimeout() {},
     document: { createElement: () => ({ appendChild(button) { this.button = button; }, remove() {} }) },
     fetch: async url => {
+      if (url === '/api/player-diagnostics') return;
       peak = Math.max(peak, ++inFlight);
       await Promise.resolve();
       inFlight--;
-      return new Response(tsSample(clocks[Number(url.pathname.slice(1))]), { status: 200 });
+      return new Response(tsSample(clocks[Number(url.pathname.split('/').pop())]), { status: 200 });
     } });
   const Loader = window.tvbHlsPlaylistLoader(player, () => { restored = true; });
-  const load = (text, type = 'manifest') => new Promise(resolve => new Loader().load({ text, type, url: 'https://example.invalid/list' }, {}, {
+  const load = (text, type = 'manifest', url = 'https://example.invalid/list', network) => new Promise(resolve => new Loader().load({ text, type, url, network }, {}, {
     onSuccess: response => resolve(response.data)
   }));
   const disc = '#EXT-X-DISCONTINUITY\n';
@@ -46,8 +52,51 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   const unmarked = playlist({ 2: disc, 3: disc, 5: disc });
   assert.equal(await load(unmarked), clean);
   assert.ok(peak > 2, 'probe more than one boundary per network round trip');
+  const headers = {};
+  let probes = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    probes++;
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.headers.get('range'), 'bytes=0-1023');
+    assert.equal(options.headers.get('referer'), 'https://example.invalid/');
+    assert.equal(options.headers.get('user-agent'), UA_PC);
+    return new Response(tsSample(clocks[Number(url.pathname.slice(1))]));
+  });
+  const base = 'https://example.invalid/list';
+  const proxied = await filterResponse(unmarked, base, new EventEmitter(), headers, { Referer: 'https://example.invalid/' });
+  assert.equal(proxied, clean);
+  assert.ok(probes > 0);
+  assert.equal(JSON.parse(headers['X-TVB-HLS-Filter']).ranges, 1);
+  assert.equal(await filterResponse(cue, base, new EventEmitter(), {}), clean, 'jar CUE needs no server-side probes');
+  assert.equal(await filterResponse(unmarked, base, new EventEmitter(), {}), unmarked, 'jar PCR stays in the browser');
+  const mixed = unmarked.replace('\n2\n', '\nhttps://elsewhere.invalid/2\n');
+  const before = probes;
+  assert.equal(await filterResponse(mixed, base, new EventEmitter(), {}, {}), mixed);
+  assert.equal(probes, before, 'mixed-origin PCR stays in the browser');
+  action = null;
+  assert.equal(await load(proxied, 'manifest', '/px/m/token/index.m3u8', {
+    getResponseHeader(name) { return headers[name]; }
+  }), clean);
+  assert.equal(new URL(requested).searchParams.get('__tvb_filter'), '1');
+  assert.ok(action, 'a server-filtered response still offers undo');
+  action = null;
+  assert.equal(await load(unmarked, 'manifest', '/px/m/token/index.m3u8', {
+    getResponseHeader() { return JSON.stringify({ outcome: 'probe-failed' }); }
+  }), clean, 'the browser filters the original list when server probing fails');
+  assert.ok(action);
   clocks[5] = 200;
   assert.equal(await load(unmarked), unmarked, 'a clock reset alone is not an ad');
+  const repeat = [10, 11, 12, 13, 20, 21, 22, 23, 11, 12, 24, 25];
+  const repeated = ['#EXTM3U', ...repeat.map((uri, i) =>
+    ([1, 3, 8, 10].includes(i) ? disc : '') + `#EXTINF:4,\n${uri}`), '#EXT-X-ENDLIST\n'].join('\n');
+  const filter = require('../public/ext');
+  const pcr = { 10: 100, 11: 0, 12: 4, 13: 200, 20: 204, 23: 216, 24: 220, 25: 224 };
+  const result = await filter(repeated, base, new AbortController().signal, async url =>
+    new Response(tsSample(pcr[Number(url.pathname.slice(1))])));
+  assert.equal(result.count, 2, 'extend a PCR-confirmed cut to an identical discontinuity-bounded block');
+  assert.doesNotMatch(result.text, /^1[12]$/m);
+  const withoutProof = await filter(repeated, base, new AbortController().signal, async () => new Response(null, { status: 403 }));
+  assert.equal(withoutProof.text, undefined, 'repetition alone is not evidence');
   const encrypted = cue.replace('#EXT-X-TARGETDURATION:4', '#EXT-X-TARGETDURATION:4\n#EXT-X-KEY:METHOD=AES-128,URI="key"');
   assert.equal(await load(encrypted), encrypted);
   await load('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh\n');
