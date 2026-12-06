@@ -311,7 +311,11 @@
     '#pl .ov{padding-top:48px}' +
     // Intentional: hide the idle 0px .qb-dot gap while playing, but keep the paused pulse as-is (do not restore max-width).
     'body.watching .player:hover .qb.mini .qb-dot{display:none}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(:hover):not(.show)>.qb.mini{opacity:0;pointer-events:none}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.ov{opacity:0}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini{padding:5px 10px 5px 6px;gap:7px;opacity:.82}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini b{opacity:.85}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini .qb-net{max-width:0;opacity:0}' +
+    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-fs-active):not(.show)>.qb.mini .qb-dot{display:none}' +
     ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}' +
     // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
     'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
@@ -432,8 +436,26 @@
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement) return;
     var exit = $('.ext-web-fs .ext-web-fs-btn');
-    if (exit) { e.preventDefault(); exit.click(); exit.focus(); }
+    if (exit) { e.preventDefault(); exit.click(); }
   });
+  function fullscreenActivity(player) {
+    var idle;
+    function hide() { clearTimeout(idle); player.classList.remove('ext-fs-active'); }
+    function show() {
+      if ((document.fullscreenElement || document.webkitFullscreenElement) !== player && !player.parentElement.classList.contains('ext-web-fs')) return;
+      player.classList.add('ext-fs-active');
+      clearTimeout(idle);
+      idle = setTimeout(hide, 2500);
+    }
+    player.addEventListener('pointermove', show);
+    player.addEventListener('pointerdown', show);
+    player.addEventListener('pointerleave', hide);
+    function focus() { player.focus({ preventScroll: true }); hide(); show(); }
+    function changed() { if ((document.fullscreenElement || document.webkitFullscreenElement) === player) focus(); else hide(); }
+    player.addEventListener('fullscreenchange', changed);
+    player.addEventListener('webkitfullscreenchange', changed);
+    return focus;
+  }
   function updatePlayerControls() {
     var name = $('#nowp'), ep = $('#eps .ep.on');
     var title = name ? name.textContent.trim() : '';
@@ -454,11 +476,14 @@
       syncFullscreenClock();
     }
     if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
+      player.tabIndex = -1;
+      var focusPlayer = fullscreenActivity(player);
       var button = document.createElement('button');
       button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
       button.onclick = function () {
         var active = player.parentElement.classList.toggle('ext-web-fs');
         button.textContent = active ? '退出网页全屏' : '网页全屏';
+        focusPlayer();
       };
       fullscreen.after(button);
     }
