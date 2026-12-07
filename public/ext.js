@@ -289,6 +289,15 @@
     state.useNext();
   };
 
+  document.addEventListener('tvb:bandwidth', function (e) {
+    var video = e.target, bits = e.detail && e.detail.bitsPerSecond;
+    if (!video || video.id !== 'vd' || !Number.isFinite(bits) || bits <= 0) return;
+    var net = $('#qbNet'); if (!net) return;
+    var mode = net.textContent.split(' · ')[0];
+    net.textContent = mode + ' · ' + (bits >= 8e6 ? (bits / 8e6).toFixed(1) + ' MB/s' : Math.round(bits / 8e3) + ' KB/s');
+    net.title = '当前下载速度（hls.js 估算）';
+  });
+
   // Track media events in capture phase because they do not bubble.
   var playTrace = new WeakMap();
   var playReasons = { '频繁卡顿': 'frequent-waiting', '播放卡住': 'stalled', '加载超时': 'startup-timeout', 'flv 播放器加载失败': 'flv-script' };

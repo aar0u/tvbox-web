@@ -633,7 +633,7 @@
     function dirOf(r) { return r.mode === 'direct' ? 2 : r.mode === 'proxy-m3u8' && !r.sp ? 1 : 0; }
     function modeName(r) { return r.mode === 'local' ? '本地' : ['中转', '中转索引', '直连'][dirOf(r)]; }
     function srcTier(q) { return !q ? 1 : q >= (DEV.mobile ? 680 : 980) ? 2 : 0; }
-    function fmtBw(b) { return b >= 1e6 ? (b / 8e6).toFixed(1) + ' MB/s' : Math.round(b / 8e3) + ' KB/s'; }
+    function fmtBw(b) { return b >= 8e6 ? (b / 8e6).toFixed(1) + ' MB/s' : Math.round(b / 8e3) + ' KB/s'; }
     function renderSrcs() {
       if (P.destroyed) return;
       var box = $('#srcs'); if (!box) return; var cur = srcCur();
@@ -814,6 +814,7 @@
           if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) { mediaRecovered = true; hls.recoverMediaError(); return; }
           fail('HLS ' + d.details);
         });
+        hls.on(Hls.Events.FRAG_LOADED, function () { if (token === P.playToken && !video.paused && hls.bandwidthEstimate > 0) video.dispatchEvent(new CustomEvent('tvb:bandwidth', { bubbles: true, detail: { bitsPerSecond: hls.bandwidthEstimate } })); });
         hls.loadSource(url); hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, function () { video.play().catch(function () { }); });
       } else if (src.type === 'flv') {
