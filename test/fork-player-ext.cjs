@@ -124,6 +124,14 @@ function playerPage() {
   return { window, document, nodes, render, listeners, reports };
 }
 
+test('show HLS throughput in the player badge when a fragment finishes', () => {
+  const { nodes, listeners } = playerPage();
+  nodes['#qbNet'] = { textContent: '直连 · 解析 119ms', title: '' };
+  listeners['tvb:bandwidth']({ target: { id: 'vd' }, detail: { bitsPerSecond: 3_200_000 } });
+  assert.equal(nodes['#qbNet'].textContent, '直连 · 400 KB/s');
+  assert.equal(nodes['#qbNet'].title, '当前下载速度（hls.js 估算）');
+});
+
 test('a line without a match opens for manual selection, then stops the old episode and records the new one', () => {
   const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
   const P = { repo: '1', site: 's', id: '9', vod: { vod_name: 'Title' }, li: 0, ei: 0, tried: {}, lines: [{ flag: 'A', eps: [{ name: '03' }] },
