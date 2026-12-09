@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 const attach = app.slice(app.indexOf('    function attach('), app.indexOf("    video.addEventListener('timeupdate',"));
+const dirOf = app.slice(app.indexOf('    function dirOf('), app.indexOf('    function modeName('));
 
 function player(retry = false) {
   let now = 1000, id = 0;
@@ -14,7 +15,7 @@ function player(retry = false) {
   const video = { currentTime: 24, seeking: false, paused: false, play: () => Promise.resolve(), addEventListener() {},
     dispatchEvent(e) { reports.push(e.detail); } };
   const P = { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] };
-  vm.runInNewContext(attach + "\nattach({ url: '/movie.mp4', type: 'file', mode: 'direct' }, 0, 1, false, retry);", {
+  vm.runInNewContext(dirOf + attach + "\nattach({ url: '/movie.mp4', type: 'file', mode: 'direct' }, 0, 1, false, retry);", {
     P, video, destroyEngine() {}, msg() {}, onFail: why => failures.push(why),
     retry, playCurrent(pos, reason) { retries.push([pos, reason]); P.playToken++; },
     window: {}, curEpName: () => '01', probeLines() {}, probeSrcs() {},

@@ -137,8 +137,8 @@ route('GET', '/api/search1', async (req, res, u, q) => json(res, await sites.sit
 
 route('GET', '/api/play', async (req, res, u, q) => {
   const repo = q.get('repo'), key = q.get('site'), flag = q.get('flag') || '', id = q.get('id');
-  const client = { https: q.get('https') === '1' || isHttps(req), nativeHls: q.get('native') === '1', forceProxy: q.get('proxy') === '1' };
-  const ck = `${repo}|${key}|${flag}|${id}|${client.https}|${client.nativeHls}|${client.forceProxy}`;
+  const client = { https: q.get('https') === '1' || isHttps(req), forceProxy: q.get('proxy') === '1' };
+  const ck = `${repo}|${key}|${flag}|${id}|${client.https}|${client.forceProxy}`;
   const cached = !q.get('nocache') && play.resolveCache.get(ck);
   if (cached) return json(res, cached);
   const t0 = Date.now();
