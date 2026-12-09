@@ -19,17 +19,17 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 
 | Scope | Purpose |
 |---|---|
-| `server/index.js`, `server/play.js` | Register extension routes; history/playback fields; poster retries; explicit HLS filtering for signed `/px/m` URLs, including external players without a session; local JAR URL routing. |
+| `server/index.js`, `server/play.js` | Register extension routes; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; local JAR URL routing. |
 | `server/config.js`, `server/sites.js`, `server/spider/worker.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API and proxy framing. |
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks, including the current HLS bandwidth event, plus player lifecycle, seek/failover, source-picker, and accessibility fixes. |
+| `public/app.js` | Minimal player hooks, including the current HLS bandwidth event, plus player lifecycle, seek/failover, source-picker, and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 
 - `public/ext.js` depends on the existing player DOM and `public/app.js` hook names. Inspect both before changing upstream markup or hook behavior.
-- HLS filtering is opt-in. Preserve unfiltered fallback and do not remap playback timelines after filtering.
+- HLS filtering is opt-in. Ordinary HLS filters on the server, including index-only relay. JAR HLS can still use browser probing. Preserve unfiltered fallback and do not remap playback timelines after filtering.
 - Port 9978 implements FongMi LAN history sync. Keep its URL validation, loopback/metadata-host rejection, no-redirect policy, and unauthenticated-LAN assumption.
 - Ports: web `8686`, FongMi API `9978`, runtime `9966`, runtime proxy alias `9975`, sniffer `9980`.
 

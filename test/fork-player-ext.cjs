@@ -38,8 +38,9 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
       inFlight--;
       return new Response(tsSample(clocks[Number(url.pathname.split('/').pop())]), { status: 200 });
     } });
-  const Loader = window.tvbHlsPlaylistLoader(player, () => { restored = true; });
-  const load = (text, type = 'manifest', url = 'https://example.invalid/list', network) => new Promise(resolve => new Loader().load({ text, type, url, network }, {}, {
+  const LocalLoader = window.tvbHlsPlaylistLoader(player, () => { restored = true; }, true);
+  const ServerLoader = window.tvbHlsPlaylistLoader(player, () => { restored = true; }, false);
+  const load = (text, type = 'manifest', url = 'https://example.invalid/list', network, Loader = LocalLoader) => new Promise(resolve => new Loader().load({ text, type, url, network }, {}, {
     onSuccess: response => resolve(response.data)
   }));
   const disc = '#EXT-X-DISCONTINUITY\n';
@@ -76,13 +77,17 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   action = null;
   assert.equal(await load(proxied, 'manifest', '/px/m/token/index.m3u8', {
     getResponseHeader(name) { return headers[name]; }
-  }), clean);
+  }, ServerLoader), clean);
   assert.equal(new URL(requested).searchParams.get('__tvb_filter'), '1');
   assert.ok(action, 'a server-filtered response still offers undo');
   action = null;
-  assert.equal(await load(unmarked, 'manifest', '/px/m/token/index.m3u8', {
-    getResponseHeader() { return JSON.stringify({ outcome: 'probe-failed' }); }
-  }), clean, 'the browser filters the original list when server probing fails');
+  const serverFailure = { getResponseHeader() { return JSON.stringify({ outcome: 'probe-failed' }); } };
+  assert.equal(await load(unmarked, 'manifest', '/px/m/token/index.m3u8', serverFailure, ServerLoader),
+    unmarked, 'ordinary HLS keeps the server response when probing fails');
+  assert.equal(await load(unmarked, 'manifest', 'https://example.invalid/legacy.m3u8', undefined, ServerLoader),
+    unmarked, 'ordinary HLS does not probe an unexpected direct URL');
+  assert.equal(action, null);
+  assert.equal(await load(unmarked, 'manifest', '/jp/proxy'), clean, 'JAR HLS still has browser probing');
   assert.ok(action);
   clocks[5] = 200;
   assert.equal(await load(unmarked), unmarked, 'a clock reset alone is not an ad');

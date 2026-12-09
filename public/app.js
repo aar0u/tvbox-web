@@ -595,7 +595,7 @@
       $('#qbSite').textContent = siteName(P.site) + (line.flag && line.flag !== '-' ? ' · ' + line.flag : '');
       if (provisional !== undefined) setRes(provisional, true);
       if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
-      $('#qbNet').title = src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
+      $('#qbNet').title = src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
       b.classList.remove('hidden', 'ext-badge-idle');
       clearTimeout(qbT); qbT = setTimeout(function () { b.classList.add('ext-badge-idle'); }, 6000);
     }
@@ -622,7 +622,7 @@
         }).catch(function () { });
       });
     }
-    function playQs(site, flag, id, forceProxy) { return qs({ repo: P.repo, site: site, flag: flag, id: id, native: useNativeHls() && IS_IOS ? 1 : '', https: location.protocol === 'https:' ? 1 : '', proxy: forceProxy || preferProxy(site) ? 1 : '' }); }
+    function playQs(site, flag, id, forceProxy) { return qs({ repo: P.repo, site: site, flag: flag, id: id, https: location.protocol === 'https:' ? 1 : '', proxy: forceProxy || preferProxy(site) ? 1 : '' }); }
     // ---- sources panel (user 2026-11-03): one row per source of this title: name · resolution · speed · 直连/中转; click to switch ----
     function srcFind(site, id) { return P.srcs.filter(function (c) { return c.site === site && String(c.v.vod_id) === String(id); })[0]; }
     function srcCur() {
@@ -782,7 +782,7 @@
           return;
         }
         // direct link failed in this browser (geo/IP-bound sign, DNS, CORS): retry the same source through the router once
-        if (src.mode === 'direct' && !started && !resumeRetry) { proxySet(P.site); toast('直连失败，改由中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
+        if (dirOf(src) > 0 && !started && !resumeRetry) { proxySet(P.site); toast('直拉失败，改由全量中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
         onFail(why, started ? undefined : startAt);
       };
       P.startTimer = setTimeout(function () { if (!started) fail('加载超时'); }, 25000);
@@ -803,7 +803,7 @@
       if (src.type === 'hls' && !useNativeHls() && window.Hls && Hls.isSupported()) {
         var playlistLoader = !original && window.tvbHlsPlaylistLoader ? window.tvbHlsPlaylistLoader(pl, function () {
           if (!P.destroyed && token === P.playToken && P.hls === hls) attach(src, P.resumeAt, ++P.playToken, true);
-        }) : undefined;
+        }, src.mode === 'local') : undefined;
         var hls = new Hls({ pLoader: playlistLoader,
           debug: (function () { try { return localStorage.getItem('tvb_debug') === '1'; } catch (e) { return false; } })(), defaultAudioCodec: 'mp4a.40.2', maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, startPosition: P.resumeAt > 0 ? P.resumeAt : -1 });
         P.hls = hls; var mediaRecovered = false;

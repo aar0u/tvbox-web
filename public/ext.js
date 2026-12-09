@@ -172,7 +172,7 @@
   // Node uses the same playlist filter before writing a proxy response.
   if (typeof module !== 'undefined' && module.exports) { module.exports = filterPlaylist; return; }
 
-  window.tvbHlsPlaylistLoader = function (player, playOriginal) {
+  window.tvbHlsPlaylistLoader = function (player, playOriginal, local) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
       clearTimeout(noticeTimer);
@@ -206,10 +206,10 @@
           if (report && report.outcome) {
             filtered = { report: report, count: report.outcome === 'filtered' ? report.ranges : 0 };
           }
-          if (singleTimeline && typeof text === 'string' && (!filtered || ['probe-failed', 'timeout', 'budget'].includes(report.outcome))) {
+          if (local && singleTimeline && typeof text === 'string' && !filtered) {
             var base = response.url || ctx.url;
             if (typeof location !== 'undefined') base = new URL(base, location.href).href;
-            filtered = (await filterPlaylist(text, base, controller.signal).catch(function () {})) || filtered;
+            filtered = await filterPlaylist(text, base, controller.signal).catch(function () {});
           }
           if (controller.signal.aborted) return;
           if (filtered && filtered.report) reportAdFilter(filtered.report);

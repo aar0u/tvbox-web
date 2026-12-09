@@ -13,7 +13,7 @@ async function filterResponse(body, base, res, headers, upstreamHeaders) {
   active++;
   try {
     const origin = new URL(base).origin;
-    // Leave mixed-origin probing to the browser rather than sending upstream headers to another origin.
+    // Do not send upstream headers to another origin when probing a playlist.
     const sameOrigin = uri => {
       const url = new URL(uri, base);
       return url.origin === origin && !url.username && !url.password;

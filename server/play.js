@@ -185,7 +185,7 @@ function m3u8Res(text) {
 // ---------- resolve ----------
 /**
  * Turn a spider play() result into something the browser can play.
- * client: {https:bool, nativeHls:bool}
+ * client: {https:bool, forceProxy:bool}
  * returns {url, type:'hls'|'file'|'flv', mode:'direct'|'proxy-m3u8'|'proxy', headers?, origin}
  */
 async function resolve({ cfg, site, flag, id, playRes, client }) {
@@ -245,12 +245,8 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
       else if (type === 'hls') throw new Error('m3u8 内容无效');
     } else { pr.res.destroy(); }
     if (type === 'hls') {
-      const cors = !!pr.headers['access-control-allow-origin'];
-      corsCache.set(originOf(pr.url), cors, 3600e3);
       if (pr.url !== url) url = pr.url;
       const rx = res ? { res } : {};
-      if (!force && client.nativeHls && !hasHdr && !mixed) return Object.assign({ url, type, mode: 'direct' }, rx);
-      if (!force && !hasHdr && !mixed && cors) return Object.assign({ url, type, mode: 'direct' }, rx);
       // only mixed content stands in the way: index via NAS, segments upgraded to https direct if the CDN supports it
       if (!force && !hasHdr && mixed) return Object.assign({ url: proxyM3u8(url, headers, false, true), type, mode: 'proxy-m3u8', origin: url, sp: false, up: true }, rx);
       return Object.assign({ url: proxyM3u8(url, headers, hasHdr || mixed || force), type, mode: 'proxy-m3u8', origin: url, sp: !!(hasHdr || mixed || force) }, rx);
@@ -302,10 +298,13 @@ async function handleProxy(req, res, kind, tok, filter) {
       const r = await rawRequest(t.u, headers, 'GET', 10000);
       if (r.status >= 400) { r.res.resume(); return sendErr(res, 502, 'upstream ' + r.status); }
       const body = (await readAll(r.res)).toString('utf8');
+      const hdr = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' };
+      const playlist = filter ? await require('./ext/hls-filter').filterResponse(body, r.url, res, hdr, new URL(t.u).origin === new URL(r.url).origin ? headers : null) : body;
+      if (res.destroyed) return;
       let segProxy = !!t.sp, up = !!t.up;
       if (!segProxy) {
         // find first media segment and check whether its host allows CORS
-        const first = body.split(/\r?\n/).find(l => l && !l.startsWith('#'));
+        const first = playlist.split(/\r?\n/).find(l => l && !l.startsWith('#'));
         if (first && !/\.m3u8(\?|$)/i.test(first)) {
           let su = joinUrl(r.url, first.trim());
           // https page + http segments: let the browser fetch them over https straight from the CDN when the CDN allows it
@@ -314,9 +313,6 @@ async function handleProxy(req, res, kind, tok, filter) {
           segProxy = !(await hasCors(su));
         }
       }
-      const hdr = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' };
-      const playlist = filter && segProxy ? await require('./ext/hls-filter').filterResponse(body, r.url, res, hdr, new URL(t.u).origin === new URL(r.url).origin ? headers : null) : body;
-      if (res.destroyed) return;
       const out = rewriteM3u8(playlist, r.url, headers, segProxy, up && !segProxy);
       res.writeHead(200, hdr);
       return res.end(out);
