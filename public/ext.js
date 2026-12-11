@@ -64,16 +64,34 @@
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ kind: 'ad-filter' }, detail)) }).catch(function () {});
   }
 
-  async function pcrRanges(fragments, boundaries, base, signal, request) {
+  function pcrCandidates(fragments, boundaries) {
+    if (boundaries.length <= 32) return boundaries;
+    // Short intervals are worth checking first, but ordinary-length ads still need coverage across the episode.
+    var short = boundaries.slice(0, -1).map(function (begin, i) {
+      return [begin, fragments[boundaries[i + 1]].start - fragments[begin].start];
+    }).filter(function (entry) { return entry[1] >= 3 && entry[1] <= 75; }).sort(function (a, b) { return a[1] - b[1]; });
+    var intervals = [[0, boundaries.length]], order = new Set();
+    for (var i = 0; i < intervals.length; i++) {
+      var [lo, hi] = intervals[i], mid = Math.floor((lo + hi) / 2);
+      if (short[i]) order.add(short[i][0]);
+      order.add(boundaries[mid]);
+      if (lo < mid) intervals.push([lo, mid]);
+      if (mid + 1 < hi) intervals.push([mid + 1, hi]);
+    }
+    return Array.from(order);
+  }
+
+  async function pcrRanges(fragments, boundaries, base, signal, request, timeout) {
     if (boundaries.length < 2) return { ranges: [], probes: 0, failed: 0, stopped: null };
-    var deadline = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
+    var deadline = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
     var ranges = [], probes = new Map(), budget = 64, probeCount = 0, failedProbes = 0;
-    // Batch candidates so ordinary boundaries do not each cost a network round trip.
-    for (var i = 0; i < boundaries.length && budget && !deadline.aborted; i += 4) {
-      var batch = await Promise.all(boundaries.slice(i, i + 4).map(function (begin) {
-        if (ranges.length && begin < ranges[ranges.length - 1][1]) return;
+    var candidates = pcrCandidates(fragments, boundaries), next = 0;
+    async function scan() {
+      while (next < candidates.length && budget && !deadline.aborted) {
+        var begin = candidates[next++];
+        if (ranges.some(function (range) { return begin >= range[0] && begin < range[1]; })) continue;
         var candidateBudget = 8;
-        return pcrRange(fragments, begin, boundaries, function (index) {
+        var range = await pcrRange(fragments, begin, boundaries, function (index) {
           if (!probes.has(index)) {
             if (!candidateBudget || !budget || deadline.aborted) return Promise.resolve(NaN);
             candidateBudget--; budget--; probeCount++;
@@ -84,11 +102,11 @@
           }
           return probes.get(index);
         });
-      }));
-      for (var range of batch) {
-        if (range && (!ranges.length || range[0] >= ranges[ranges.length - 1][1])) ranges.push(range);
+        if (range && !ranges.some(function (other) { return range[0] < other[1] && other[0] < range[1]; })) ranges.push(range);
       }
     }
+    // Keep scanning when another candidate is waiting on a slow segment.
+    await Promise.all(Array.from({ length: Math.min(4, candidates.length) }, scan));
     return { ranges: ranges, probes: probeCount, failed: failedProbes,
       stopped: deadline.aborted ? 'timeout' : !budget ? 'budget' : failedProbes ? 'probe-failed' : null };
   }
@@ -114,7 +132,7 @@
     return ranges.sort(function (a, b) { return a[0] - b[0]; });
   }
 
-  async function filterPlaylist(text, base, signal, request = fetch) {
+  async function filterPlaylist(text, base, signal, request = fetch, timeout = 2000) {
     var t0 = Date.now();
     if (!/^#EXT-X-ENDLIST\s*$/m.test(text)) return /^#EXTINF:/m.test(text) ? { report: { outcome: 'skip-live' } } : undefined;
     var header = [], fragments = [], boundaries = [], pending = [], cues = null;
@@ -146,7 +164,7 @@
     }
     if (cueStart >= 0 || pending.length || !fragments.length) return;
     if (!cues && request === null) return;
-    var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal, request);
+    var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal, request, timeout);
     var ranges = pcr.ranges, ms = Date.now() - t0;
     if (signal.aborted) return;
     if (!ranges.length) {
