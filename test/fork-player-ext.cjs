@@ -5,6 +5,9 @@ const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { EventEmitter } = require('node:events');
+const dns = require('node:dns');
+const https = require('node:https');
+const { Readable } = require('node:stream');
 const { register } = require('../server/ext/player-diagnostics');
 const { filterResponse } = require('../server/ext/hls-filter');
 const { UA_PC } = require('../server/util');
@@ -57,7 +60,7 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   let probes = 0;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     probes++;
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, 'manual');
     assert.equal(options.headers.get('range'), 'bytes=0-1023');
     assert.equal(options.headers.get('referer'), 'https://example.invalid/');
     assert.equal(options.headers.get('user-agent'), UA_PC);
@@ -106,6 +109,120 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   assert.equal(await load(encrypted), encrypted);
   await load('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=2000\nhigh\n');
   assert.equal(await load(cue, 'level'), cue);
+});
+
+test('bounded server probes find a late ad behind changing public CDN hosts', async t => {
+  const base = 'https://example.invalid/list';
+  const cdns = ['edge1.example.invalid', 'edge2.example.invalid'];
+  const ad = [6.88, 3.44, 2.76, 5.76, 0.92];
+  const begin = 325, end = begin + ad.length;
+  let program = 0, commercial = 0;
+  const clocks = [];
+  const media = Array.from({ length: 524 }, (_, i) => {
+    const duration = ad[i - begin] || 4;
+    const inside = i >= begin && i < end;
+    clocks[i] = inside ? commercial : program;
+    if (inside) commercial += duration;
+    else program += duration;
+    const boundary = i === begin + 3 || (!inside && i % 5 === 0) || i === begin;
+    return (boundary ? '#EXT-X-DISCONTINUITY\n' : '') + `#EXTINF:${duration},\n${i}`;
+  });
+  const manifest = parts => ['#EXTM3U', ...parts, '#EXT-X-ENDLIST', ''].join('\n');
+  const list = manifest(media);
+  let override, ip = '8.8.8.8', status = 206;
+  let requests = 0, cdnRequests = 0, connected = 0;
+  const seen = new Set(), deadlines = [];
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    deadlines.push(ms);
+    return timeout(ms);
+  });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests++;
+    assert.equal(url.origin, new URL(base).origin);
+    assert.equal(options.headers.get('authorization'), 'source-only');
+    assert.equal(options.redirect, 'manual');
+    const target = override || 'https://' + cdns[Number(url.pathname.slice(1)) % cdns.length];
+    return new Response(null, { status: 302, headers: { Location: target + url.pathname } });
+  });
+  t.mock.method(dns, 'lookup', (host, options, callback) => {
+    assert.ok(cdns.some(cdn => host === cdn + '.'));
+    assert.equal(options.family, 4);
+    callback(null, ip, 4);
+  });
+  t.mock.method(https, 'get', (url, options, callback) => {
+    requests++;
+    cdnRequests++;
+    assert.ok(cdns.includes(url.hostname));
+    seen.add(url.hostname);
+    assert.equal(options.rejectUnauthorized, true);
+    assert.deepEqual(options.headers, { 'User-Agent': UA_PC, Range: 'bytes=0-1023' });
+    assert.ok(options.signal);
+    const req = new EventEmitter();
+    queueMicrotask(() => options.lookup(url.hostname, {}, (error, address, family) => {
+      if (error) return req.emit('error', error);
+      connected++;
+      assert.equal(address, ip);
+      assert.equal(family, 4);
+      const res = Readable.from([tsSample(clocks[Number(url.pathname.slice(1))])], { objectMode: false });
+      res.statusCode = status;
+      res.headers = { location: 'https://third.example.invalid/' };
+      callback(res);
+    }));
+    return req;
+  });
+  const check = async () => {
+    requests = cdnRequests = connected = 0;
+    const headers = {};
+    const output = await filterResponse(list, base, new EventEmitter(), headers, { Authorization: 'source-only', Cookie: 'source-only' });
+    assert.ok(requests <= 64, 'the request cap includes redirect hops');
+    return { output, report: JSON.parse(headers['X-TVB-HLS-Filter']) };
+  };
+  const { output, report } = await check();
+  assert.equal(deadlines[0], 4000, 'server-side PCR has a four-second deadline');
+  assert.ok(deadlines.slice(1).every(ms => ms === 1500), 'individual probe deadlines stay unchanged');
+  assert.equal(output, manifest([...media.slice(0, begin), ...media.slice(end)]));
+  assert.equal(report.removed, 5);
+  assert.ok(connected > 0);
+  assert.deepEqual(seen, new Set(cdns));
+  ip = '192.168.1.20';
+  assert.equal((await check()).output, list);
+  assert.ok(cdnRequests > 0);
+  assert.equal(connected, 0);
+  ip = '8.8.8.8';
+  status = 302;
+  assert.equal((await check()).output, list, 'a second redirect is not followed');
+  assert.ok(connected > 0);
+  for (override of ['https://' + cdns[0] + ':8443', 'http://' + cdns[0], 'https://user@' + cdns[0], 'https://[::1]', 'https://8.8.8.8']) {
+    assert.equal((await check()).output, list);
+    assert.equal(cdnRequests, 0);
+  }
+});
+
+test('a slow early PCR probe does not block checking a later ad', async () => {
+  const media = Array.from({ length: 15 }, (_, i) =>
+    (i >= 2 && i <= 12 && i % 2 === 0 ? '#EXT-X-DISCONTINUITY\n' : '') + `#EXTINF:4,\n${i}`);
+  const manifest = parts => ['#EXTM3U', ...parts, '#EXT-X-ENDLIST', ''].join('\n');
+  let release, passedSlow = false;
+  const result = await require('../public/ext')(manifest(media), 'https://example.invalid/list', new AbortController().signal,
+    async (url, { signal }) => {
+      const i = Number(url.pathname.slice(1));
+      if (i === 1) return new Promise(resolve => {
+        release = () => resolve(new Response(tsSample(104)));
+        signal.addEventListener('abort', () => {
+          release = null;
+          resolve(new Response(null, { status: 503 }));
+        }, { once: true });
+      });
+      if (i === 13 && release) {
+        passedSlow = true;
+        release();
+      }
+      const clock = i < 10 ? 100 + i * 4 : i < 12 ? (i - 10) * 4 : 100 + (i - 2) * 4;
+      return new Response(tsSample(clock));
+    });
+  assert.equal(passedSlow, true);
+  assert.equal(result.text, manifest([...media.slice(0, 10), ...media.slice(12)]));
 });
 
 function playerPage() {

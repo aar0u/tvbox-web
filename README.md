@@ -39,6 +39,7 @@ docker logs tvbox-web   # 首次启动会打印 admin 初始密码
 
 ## 已知限制
 
+- HLS 去广告探测只跟随一次到公网 IPv4 域名的 HTTPS 跳转，不转发源站请求头。不能确认广告时保留原播放列表。
 - 需要扫码登录的网盘类站点暂不支持
 - Python（Chaquopy）爬虫不支持
 - Go 编译的安卓原生库（如 goproxy）不支持
