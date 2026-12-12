@@ -132,7 +132,21 @@
     return ranges.sort(function (a, b) { return a[0] - b[0]; });
   }
 
-  async function filterPlaylist(text, base, signal, request = fetch, timeout = 2000) {
+  async function repeatCueAtEnd(fragments, boundaries, cues, matchTerminal, signal, timeout) {
+    var start = boundaries.at(-1), end = fragments.length;
+    if (start === undefined || end - start < 2 || end - start > 8 || cues.some(range => range[1] >= start)) return;
+    var tail = fragments.slice(start);
+    var reference = cues.find(([first, stop]) => stop < start && stop - first === tail.length &&
+      tail.every((fragment, i) => fragment.duration === fragments[first + i].duration));
+    if (!reference) return;
+    // PCR breaks can also bracket program footage, so only a closed CUE can supply a reference here.
+    var deadline = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+    if (await matchTerminal(fragments.slice(...reference).map(f => f.uri), tail.map(f => f.uri), deadline) && !deadline.aborted) {
+      cues.push([start, end]);
+    }
+  }
+
+  async function filterPlaylist(text, base, signal, request = fetch, timeout = 2000, matchTerminal = null) {
     var t0 = Date.now();
     if (!/^#EXT-X-ENDLIST\s*$/m.test(text)) return /^#EXTINF:/m.test(text) ? { report: { outcome: 'skip-live' } } : undefined;
     var header = [], fragments = [], boundaries = [], pending = [], cues = null;
@@ -165,7 +179,9 @@
     if (cueStart >= 0 || pending.length || !fragments.length) return;
     if (!cues && request === null) return;
     var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal, request, timeout);
-    var ranges = pcr.ranges, ms = Date.now() - t0;
+    var ranges = pcr.ranges;
+    if (cues && matchTerminal) await repeatCueAtEnd(fragments, boundaries, cues, matchTerminal, signal, timeout);
+    var ms = Date.now() - t0;
     if (signal.aborted) return;
     if (!ranges.length) {
       return { report: { outcome: pcr.stopped || 'clean', method: cues ? 'cue' : boundaries.length >= 2 ? 'pcr' : null,

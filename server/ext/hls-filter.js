@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const dns = require('node:dns');
 const https = require('node:https');
 const { BlockList, isIP, isIPv4 } = require('node:net');
@@ -8,6 +9,8 @@ const filterPlaylist = require('../../public/ext');
 const { UA_PC } = require('../util');
 const optIn = /[?&]__tvb_filter=1$/;
 const redirects = new Set([301, 302, 303, 307, 308]);
+const maxMatchBytes = 24 * 1024 * 1024;
+const maxMatchSegment = 8 * 1024 * 1024;
 const nonPublic = new BlockList();
 for (const cidr of ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
   '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
@@ -32,7 +35,7 @@ function cdnRequest(url, range, signal) {
       }
     }, res => {
       if (res.statusCode === 200 || res.statusCode === 206) {
-        resolve({ status: res.statusCode, body: Readable.toWeb(res) });
+        resolve({ status: res.statusCode, headers: new Headers(res.headers), body: Readable.toWeb(res) });
       } else {
         res.destroy();
         resolve({ status: res.statusCode });
@@ -64,6 +67,49 @@ function segmentProbe(upstreamHeaders) {
   };
 }
 
+async function matchTerminalSegments(reference, tail, base, probe, deadline) {
+  let remaining = maxMatchBytes;
+  async function digest(uri) {
+    const limit = Math.min(maxMatchSegment, remaining);
+    if (!limit || deadline.aborted) return null;
+    const signal = AbortSignal.any([deadline, AbortSignal.timeout(1500)]);
+    const response = await probe(new URL(uri, base), { headers: { Range: `bytes=0-${limit - 1}` }, signal });
+    if (!response.body) return null;
+    const reader = response.body.getReader();
+    try {
+      const encoding = response.headers.get('content-encoding');
+      if (encoding && encoding !== 'identity') return null;
+      const length = response.headers.get('content-length');
+      let expected = length === null ? null : Number(length);
+      if (response.status === 206) {
+        // A matching prefix is not evidence that the rest of a fragment matches.
+        const range = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+        if (!range || Number(range[1]) + 1 !== Number(range[2]) || (expected !== null && expected !== Number(range[2]))) return null;
+        expected = Number(range[2]);
+      } else if (response.status !== 200 || response.headers.has('content-range')) return null;
+      if (expected !== null && (!Number.isSafeInteger(expected) || expected < 1 || expected > limit)) return null;
+      let size = 0;
+      const hash = createHash('sha256');
+      while (!signal.aborted) {
+        const { done, value } = await reader.read();
+        if (done) return !signal.aborted && size && (expected === null || size === expected) ? hash.digest('hex') : null;
+        size += value.byteLength;
+        remaining -= value.byteLength;
+        if (size > limit || (expected !== null && size > expected)) return null;
+        hash.update(value);
+      }
+      return null;
+    } finally { await reader.cancel(); }
+  }
+  try {
+    for (let i = 0; i < reference.length; i++) {
+      const known = await digest(reference[i]);
+      if (!known || known !== await digest(tail[i])) return false;
+    }
+    return true;
+  } catch { return false; }
+}
+
 async function filterResponse(body, base, res, headers, upstreamHeaders) {
   if (res.destroyed || active >= 2 || !/^#EXTINF:/m.test(body)) return body;
   const controller = new AbortController();
@@ -81,7 +127,8 @@ async function filterResponse(body, base, res, headers, upstreamHeaders) {
       const uri = line.trim();
       return !uri || uri.startsWith('#') || sameOrigin(uri);
     }) && segmentProbe(upstreamHeaders);
-    const result = await filterPlaylist(body, base, controller.signal, probe || null, 4000);
+    const matchTerminal = probe && ((reference, tail, signal) => matchTerminalSegments(reference, tail, base, probe, signal));
+    const result = await filterPlaylist(body, base, controller.signal, probe || null, 4000, matchTerminal);
     if (result?.report) {
       const { tag, ...report } = result.report;
       if (/^#EXT[A-Z0-9-]{0,32}$/.test(tag || '')) report.tag = tag;
