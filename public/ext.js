@@ -146,7 +146,7 @@
     }
   }
 
-  async function filterPlaylist(text, base, signal, request = fetch, timeout = 2000, matchTerminal = null) {
+  async function filterPlaylist(text, base, signal, request = fetch, timeout = 2000, matchTerminal = null, prepare = null) {
     var t0 = Date.now();
     if (!/^#EXT-X-ENDLIST\s*$/m.test(text)) return /^#EXTINF:/m.test(text) ? { report: { outcome: 'skip-live' } } : undefined;
     var header = [], fragments = [], boundaries = [], pending = [], cues = null;
@@ -177,6 +177,18 @@
       }
     }
     if (cueStart >= 0 || pending.length || !fragments.length) return;
+    if (!cues && prepare) {
+      var plan = await prepare(fragments, boundaries, signal);
+      if (signal.aborted) return;
+      if (plan) {
+        var report = { outcome: plan.count ? 'filtered' : 'ocr-unconfirmed', method: 'ocr', fragments: fragments.length,
+          boundaries: boundaries.length, ranges: plan.count, ms: Date.now() - t0 };
+        if (!plan.count) return { report: report };
+        var rewritten = header.slice();
+        for (var item of plan.output) rewritten.push(...item.tags, item.uri);
+        return { text: rewritten.concat('#EXT-X-ENDLIST', '').join('\n'), count: plan.count, report: report };
+      }
+    }
     if (!cues && request === null) return;
     var pcr = cues ? { ranges: cues, probes: 0, failed: 0, stopped: null } : await pcrRanges(fragments, boundaries, base, signal, request, timeout);
     var ranges = pcr.ranges;
@@ -206,7 +218,18 @@
   // Node uses the same playlist filter before writing a proxy response.
   if (typeof module !== 'undefined' && module.exports) { module.exports = filterPlaylist; return; }
 
-  window.tvbHlsPlaylistLoader = function (player, playOriginal, local) {
+  window.tvbPlayerLoading = function (player, loading) {
+    var spinner = player.querySelector('.ext-startup-spinner');
+    if (loading && !spinner) {
+      spinner = document.createElement('span');
+      spinner.className = 'spin ext-startup-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      player.appendChild(spinner);
+    }
+    if (spinner) spinner.hidden = !loading;
+  };
+
+  window.tvbHlsPlaylistLoader = function (player, playOriginal, local, extendStartup) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
       clearTimeout(noticeTimer);
@@ -222,6 +245,12 @@
         if (singleTimeline && typeof location !== 'undefined') {
           var url = new URL(context.url, location.href);
           if (url.origin === location.origin && /^\/(?:px\/m|jp)\//.test(url.pathname)) {
+            if (!local && /^\/px\/m\//.test(url.pathname)) {
+              var timeout = 60_000;
+              extendStartup?.(timeout + 5000);
+              config = { ...config, timeout: timeout, loadPolicy: { ...config.loadPolicy,
+                maxTimeToFirstByteMs: timeout, maxLoadTimeMs: timeout } };
+            }
             if (!/[?&]__tvb_filter=1$/.test(url.search)) url.search += (url.search ? '&' : '?') + '__tvb_filter=1';
             context.url = url.href;
             serverFilter = true;
@@ -236,6 +265,9 @@
             if (!singleTimeline) reportAdFilter({ outcome: 'skip-multi' });
           }
           var report = serverFilter && networkDetails && networkDetails.getResponseHeader && networkDetails.getResponseHeader('X-TVB-HLS-Filter');
+          if (!report && serverFilter && typeof text === 'string' && text.startsWith('#EXTM3U\n# TVB: filtering\n')) {
+            report = /\n# TVB-Filter: ([^\r\n]+)\n$/.exec(text)?.[1];
+          }
           if (report) try { report = JSON.parse(report); } catch (_) { report = null; }
           if (report && report.outcome) {
             filtered = { report: report, count: report.outcome === 'filtered' ? report.ranges : 0 };
@@ -334,6 +366,7 @@
     '.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));color:rgba(255,255,255,.8);font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;pointer-events:none}' +
     '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
     '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
+    '#pl>.ext-startup-spinner{position:absolute;z-index:2;top:calc(50% - 38px);inset-inline:0;margin-inline:auto;pointer-events:none}' +
     '.ext-player-overlays{position:absolute;inset:0 0 auto;pointer-events:none}' +
     '#pl .ext-player-overlays>.ov{position:static}' +
     '#pl .ext-player-overlays>#qb{position:relative;width:fit-content}' +

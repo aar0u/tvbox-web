@@ -523,7 +523,10 @@
       '<div class="epbox"><div class="sec"><span>线路</span><span class="muted" id="lineInfo"></span></div><div class="tabs" id="lines"></div></div></div>' +
       '<div class="side"><div class="info" id="info"><h1>' + esc(q.name || '加载中…') + '</h1></div></div></div>';
     var video = $('#vd'), pl = $('#pl');
-    function msg(t) { var m = $('#pmsg'); if (!t) m.classList.add('hidden'); else { m.textContent = t; m.classList.remove('hidden'); } }
+    function msg(t, loading) {
+      var m = $('#pmsg'); if (!t) m.classList.add('hidden'); else { m.textContent = t; m.classList.remove('hidden'); }
+      window.tvbPlayerLoading?.(pl, loading);
+    }
 
     // touch gestures: double-tap sides to seek, horizontal swipe to seek
     (function gestures() {
@@ -768,6 +771,7 @@
       }
       var fail = function (why, waitCount) {
         if (P.destroyed || token !== P.playToken) return;
+        window.tvbPlayerLoading?.(pl, false);
         if (!P.destroyed && !P.switching) video.dispatchEvent(new CustomEvent('tvb:play-failure', { bubbles: true, detail: {
           why: why, waits: waitCount,
           started: started, transport: src.mode, proxySegments: src.sp, mediaType: src.type
@@ -781,7 +785,11 @@
         if (dirOf(src) > 0 && !started && !resumeRetry) { proxySet(P.site); toast('直拉失败，改由全量中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
         onFail(why, started ? undefined : startAt);
       };
-      P.startTimer = setTimeout(function () { if (!started) fail('加载超时'); }, 25000);
+      function startDeadline(ms) {
+        clearTimeout(P.startTimer);
+        P.startTimer = setTimeout(function () { if (!started) fail('加载超时'); }, ms);
+      }
+      startDeadline(25000);
       var onStart = function () {
         if (started || token !== P.playToken) return;
         started = true; clearTimeout(P.startTimer); msg('');
@@ -799,7 +807,9 @@
       if (src.type === 'hls' && !useNativeHls() && window.Hls && Hls.isSupported()) {
         var playlistLoader = !original && window.tvbHlsPlaylistLoader ? window.tvbHlsPlaylistLoader(pl, function () {
           if (!P.destroyed && token === P.playToken && P.hls === hls) attach(src, P.resumeAt, ++P.playToken, true);
-        }, src.mode === 'local') : undefined;
+        }, src.mode === 'local', function (ms) {
+          if (token === P.playToken && !started) startDeadline(ms);
+        }) : undefined;
         var hls = new Hls({ pLoader: playlistLoader,
           debug: (function () { try { return localStorage.getItem('tvb_debug') === '1'; } catch (e) { return false; } })(), defaultAudioCodec: 'mp4a.40.2', maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, startPosition: P.resumeAt > 0 ? P.resumeAt : -1 });
         P.hls = hls; var mediaRecovered = false;
@@ -862,7 +872,7 @@
       var line = P.lines[P.li], ep = line.eps[P.ei];
       P.switching = false;
       var token = ++P.playToken;
-      msg('解析中…'); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
+      msg('解析中…', true); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
       var resumeRetry = reason === 'resume';
       return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy) + (resumeRetry ? '&nocache=1' : ''), { timeout: 50000 }).then(function (src) {
@@ -872,7 +882,6 @@
         qbShow(src, gq || 0);
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
-        msg('加载视频…');
         attach(src, startAt, token, original, resumeRetry);
       }).catch(function (e) { if (token === P.playToken) onFail(e.message, startAt || 0); });
     }

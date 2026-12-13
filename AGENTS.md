@@ -19,17 +19,18 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 
 | Scope | Purpose |
 |---|---|
-| `server/index.js`, `server/play.js` | Register extension routes; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; local JAR URL routing. |
+| `server/index.js`, `server/play.js` | Register extension routes; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; keep local replacement clip URLs; local JAR URL routing. |
 | `server/config.js`, `server/sites.js`, `server/spider/worker.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API and proxy framing. |
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
-| `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source and expose FongMi sync on 9978. |
+| `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks, including the current HLS bandwidth event, plus player lifecycle, seek/failover, source-picker, and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
+| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; player lifecycle, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 
 - `public/ext.js` depends on the existing player DOM and `public/app.js` hook names. Inspect both before changing upstream markup or hook behavior.
-- HLS filtering is opt-in. Ordinary HLS filters on the server, including index-only relay. JAR HLS can still use browser probing. Preserve unfiltered fallback and do not remap playback timelines after filtering. Only a closed CUE can seed a server-side byte comparison for an otherwise unmarked terminal repeat. PCR cuts cannot seed it.
+- HLS filtering is opt-in. Ordinary HLS filters on the server, including index-only relay. JAR HLS can still use browser probing. Preserve unfiltered fallback and do not remap playback timelines. Only a closed CUE can seed an unmarked terminal repeat comparison.
+- Ordinary relay requests may wait for bounded OCR after finding a candidate. Send HLS comments during the wait and send media entries only after deciding. Mixed cuts require repeated video, matching audio and visual evidence of gambling promotion. A first lone candidate can collect a temporary fingerprint without blocking playback. Only a different playlist with a repeat and OCR confirmation can turn that fingerprint into an ad reference. A confirmed reference can be reused only when the complete span matches.
 - Port 9978 implements FongMi LAN history sync. Keep its URL validation, loopback/metadata-host rejection, no-redirect policy, and unauthenticated-LAN assumption.
 - Ports: web `8686`, FongMi API `9978`, runtime `9966`, runtime proxy alias `9975`, sniffer `9980`.
 
@@ -43,6 +44,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 | `node test/fork-catvod.cjs` | CatVod JS worker API. |
 | `node test/fork-player-ext.cjs` | Player extension behavior. |
 | `node test/fork-hls-terminal.cjs` | Exact terminal ad repeats and fail-open cases. |
+| `node test/fork-hls-ocr.cjs` | OCR corroboration and manifest fallback. |
 | `node test/fork-player-seek.cjs` | Seek buffering and failover guards. |
 | `node test/fork-ui.cjs http://127.0.0.1:8686 <pw> [cdp url]` | Browser config, browse, and line-picker flow. |
 

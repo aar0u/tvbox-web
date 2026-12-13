@@ -5,5 +5,6 @@ module.exports.register = (deps) => {
   history.migrate();
   require('./configs').register(deps);
   require('./player-diagnostics').register(deps);
+  require('./hls-ocr').register(deps);
   require('./fongmi').start(deps);
 };

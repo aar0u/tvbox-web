@@ -263,7 +263,7 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
 }
 
 // ---------- proxy handlers ----------
-function rewriteM3u8(text, base, headers, segProxy, up) {
+function rewriteM3u8(text, base, headers, segProxy, up, localSegments) {
   const out = [];
   const lines = text.split(/\r?\n/);
   let nextIsPlaylist = false;
@@ -281,7 +281,7 @@ function rewriteM3u8(text, base, headers, segProxy, up) {
       out.push(l.replace(/URI="([^"]+)"/g, (a, u) => `URI="${mapUri(u, /^#EXT-X-(MEDIA|I-FRAME-STREAM-INF)/i.test(l))}"`));
       continue;
     }
-    out.push(mapUri(l, nextIsPlaylist));
+    out.push(localSegments.has(l) ? l : mapUri(l, nextIsPlaylist));
     nextIsPlaylist = false;
   }
   return out.join('\n');
@@ -293,13 +293,30 @@ async function handleProxy(req, res, kind, tok, filter) {
   const t = untoken(tok);
   if (!t) return sendErr(res, 403, 'bad token');
   const headers = Object.assign({}, t.h || {});
+  let heartbeat;
   try {
     if (kind === 'm') {
       const r = await rawRequest(t.u, headers, 'GET', 10000);
       if (r.status >= 400) { r.res.resume(); return sendErr(res, 502, 'upstream ' + r.status); }
       const body = (await readAll(r.res)).toString('utf8');
       const hdr = { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' };
-      const playlist = filter ? await require('./ext/hls-filter').filterResponse(body, r.url, res, hdr, new URL(t.u).origin === new URL(r.url).origin ? headers : null) : body;
+      const localSegments = new Set();
+      const magic = /^\s*#EXTM3U[\t ]*\r?\n/;
+      const onWait = () => {
+        if (!magic.test(body) || heartbeat) return;
+        // HLS players ignore ordinary comments while reading the manifest to EOF.
+        heartbeat = setInterval(() => {
+          if (res.destroyed || res.writableNeedDrain) return;
+          if (!res.headersSent) {
+            res.writeHead(200, { ...hdr, 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+            res.write('#EXTM3U\n');
+          }
+          res.write('# TVB: filtering\n');
+        }, 2000);
+      };
+      const playlist = filter ? await require('./ext/hls-filter').filterResponse(body, r.url, res, hdr,
+        new URL(t.u).origin === new URL(r.url).origin ? headers : null,
+        { onWait, uris: localSegments }) : body;
       if (res.destroyed) return;
       let segProxy = !!t.sp, up = !!t.up;
       if (!segProxy) {
@@ -313,9 +330,13 @@ async function handleProxy(req, res, kind, tok, filter) {
           segProxy = !(await hasCors(su));
         }
       }
-      const out = rewriteM3u8(playlist, r.url, headers, segProxy, up && !segProxy);
-      res.writeHead(200, hdr);
-      return res.end(out);
+      const out = rewriteM3u8(playlist, r.url, headers, segProxy, up && !segProxy, localSegments);
+      if (!res.headersSent) {
+        res.writeHead(200, hdr);
+        return res.end(out);
+      }
+      const report = hdr['X-TVB-HLS-Filter'];
+      return res.end(out.replace(magic, '') + (report ? `\n# TVB-Filter: ${report}\n` : ''));
     }
     // file / segment: stream with Range passthrough, no buffering
     if (req.headers.range) headers.Range = req.headers.range;
@@ -332,8 +353,9 @@ async function handleProxy(req, res, kind, tok, filter) {
     up.on('error', () => res.destroy());
     up.pipe(res);
   } catch (e) {
-    sendErr(res, 502, String(e.message || e));
-  }
+    if (res.headersSent) res.destroy();
+    else sendErr(res, 502, String(e.message || e));
+  } finally { clearInterval(heartbeat); }
 }
 
 module.exports = { snifferUrl, snifferToken, resolve, handleProxy, isMedia, mediaType, token, untoken, resolveCache };

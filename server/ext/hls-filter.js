@@ -67,39 +67,44 @@ function segmentProbe(upstreamHeaders) {
   };
 }
 
+async function fullSegment(url, probe, limit, signal, consume) {
+  if (limit <= 0 || signal.aborted) return null;
+  const response = await probe(url, { headers: { Range: `bytes=0-${limit - 1}` }, signal });
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  try {
+    const encoding = response.headers.get('content-encoding');
+    if (encoding && encoding !== 'identity') return null;
+    const length = response.headers.get('content-length');
+    let expected = length === null ? null : Number(length);
+    if (response.status === 206) {
+      // A matching prefix is not evidence that the rest of a fragment matches.
+      const range = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
+      if (!range || Number(range[1]) + 1 !== Number(range[2]) || (expected !== null && expected !== Number(range[2]))) return null;
+      expected = Number(range[2]);
+    } else if (response.status !== 200 || response.headers.has('content-range')) return null;
+    if (expected !== null && (!Number.isSafeInteger(expected) || expected < 1 || expected > limit)) return null;
+    let size = 0;
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) return !signal.aborted && size && (expected === null || size === expected) ? size : null;
+      size += value.byteLength;
+      if (size > limit || (expected !== null && size > expected)) return null;
+      await consume(value);
+    }
+    return null;
+  } finally { await reader.cancel(); }
+}
+
 async function matchTerminalSegments(reference, tail, base, probe, deadline) {
   let remaining = maxMatchBytes;
   async function digest(uri) {
-    const limit = Math.min(maxMatchSegment, remaining);
-    if (!limit || deadline.aborted) return null;
+    const hash = createHash('sha256');
     const signal = AbortSignal.any([deadline, AbortSignal.timeout(1500)]);
-    const response = await probe(new URL(uri, base), { headers: { Range: `bytes=0-${limit - 1}` }, signal });
-    if (!response.body) return null;
-    const reader = response.body.getReader();
-    try {
-      const encoding = response.headers.get('content-encoding');
-      if (encoding && encoding !== 'identity') return null;
-      const length = response.headers.get('content-length');
-      let expected = length === null ? null : Number(length);
-      if (response.status === 206) {
-        // A matching prefix is not evidence that the rest of a fragment matches.
-        const range = /^bytes 0-(\d+)\/(\d+)$/.exec(response.headers.get('content-range') || '');
-        if (!range || Number(range[1]) + 1 !== Number(range[2]) || (expected !== null && expected !== Number(range[2]))) return null;
-        expected = Number(range[2]);
-      } else if (response.status !== 200 || response.headers.has('content-range')) return null;
-      if (expected !== null && (!Number.isSafeInteger(expected) || expected < 1 || expected > limit)) return null;
-      let size = 0;
-      const hash = createHash('sha256');
-      while (!signal.aborted) {
-        const { done, value } = await reader.read();
-        if (done) return !signal.aborted && size && (expected === null || size === expected) ? hash.digest('hex') : null;
-        size += value.byteLength;
-        remaining -= value.byteLength;
-        if (size > limit || (expected !== null && size > expected)) return null;
-        hash.update(value);
-      }
-      return null;
-    } finally { await reader.cancel(); }
+    const size = await fullSegment(new URL(uri, base), probe, Math.min(maxMatchSegment, remaining), signal, bytes => { hash.update(bytes); });
+    if (!size) return null;
+    remaining -= size;
+    return hash.digest('hex');
   }
   try {
     for (let i = 0; i < reference.length; i++) {
@@ -110,7 +115,7 @@ async function matchTerminalSegments(reference, tail, base, probe, deadline) {
   } catch { return false; }
 }
 
-async function filterResponse(body, base, res, headers, upstreamHeaders) {
+async function filterResponse(body, base, res, headers, upstreamHeaders, ocr) {
   if (res.destroyed || active >= 2 || !/^#EXTINF:/m.test(body)) return body;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -128,7 +133,11 @@ async function filterResponse(body, base, res, headers, upstreamHeaders) {
       return !uri || uri.startsWith('#') || sameOrigin(uri);
     }) && segmentProbe(upstreamHeaders);
     const matchTerminal = probe && ((reference, tail, signal) => matchTerminalSegments(reference, tail, base, probe, signal));
-    const result = await filterPlaylist(body, base, controller.signal, probe || null, 4000, matchTerminal);
+    const prepare = ocr && probe && ((fragments, boundaries, signal) => require('./hls-ocr').prepare({
+      body, base, upstreamHeaders, fragments, boundaries, signal, onWait: ocr.onWait, uris: ocr.uris,
+      download: (uri, limit, deadline, consume) => fullSegment(new URL(uri, base), probe, limit, deadline, consume)
+    }));
+    const result = await filterPlaylist(body, base, controller.signal, probe || null, 4000, matchTerminal, prepare);
     if (result?.report) {
       const { tag, ...report } = result.report;
       if (/^#EXT[A-Z0-9-]{0,32}$/.test(tag || '')) report.tag = tag;

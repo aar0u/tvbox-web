@@ -25,9 +25,9 @@ function tsSample(seconds) {
 test('HLS receives confirmed ads removed before playback and unsupported lists unchanged', async t => {
   const loader = extension.indexOf('  window.tvbHlsPlaylistLoader');
   const source = extension.slice(extension.indexOf('  function readPcr('), extension.indexOf('\n  };', loader) + '\n  };'.length);
-  let requested;
+  let requested, loaderConfig, startupTimeout;
   const window = { Hls: { DefaultConfig: { loader: class {
-    load(ctx, _config, callbacks) { requested = ctx.url; callbacks.onSuccess({ data: ctx.text }, {}, ctx, ctx.network); }
+    load(ctx, config, callbacks) { requested = ctx.url; loaderConfig = config; callbacks.onSuccess({ data: ctx.text }, {}, ctx, ctx.network); }
   } } } };
   const clocks = [100, 104, 0, 4, 8, 108, 112];
   let action, restored = false, inFlight = 0, peak = 0;
@@ -43,7 +43,7 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
       return new Response(tsSample(clocks[Number(url.pathname.split('/').pop())]), { status: 200 });
     } });
   const LocalLoader = window.tvbHlsPlaylistLoader(player, () => { restored = true; }, true);
-  const ServerLoader = window.tvbHlsPlaylistLoader(player, () => { restored = true; }, false);
+  const ServerLoader = window.tvbHlsPlaylistLoader(player, () => { restored = true; }, false, ms => { startupTimeout = ms; });
   const load = (text, type = 'manifest', url = 'https://example.invalid/list', network, Loader = LocalLoader) => new Promise(resolve => new Loader().load({ text, type, url, network }, {}, {
     onSuccess: response => resolve(response.data)
   }));
@@ -82,8 +82,15 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   assert.equal(await load(proxied, 'manifest', '/px/m/token/index.m3u8', {
     getResponseHeader(name) { return headers[name]; }
   }, ServerLoader), clean);
-  assert.equal(new URL(requested).searchParams.get('__tvb_filter'), '1');
+  assert.equal(new URL(requested).search, '?__tvb_filter=1');
+  assert.equal(loaderConfig.loadPolicy.maxLoadTimeMs, 60000);
+  assert.equal(startupTimeout, 65000);
   assert.ok(action, 'a server-filtered response still offers undo');
+  action = null;
+  const streamed = clean.replace('#EXTM3U\n', '#EXTM3U\n# TVB: filtering\n') +
+    '\n# TVB-Filter: {"outcome":"filtered","method":"ocr","ranges":1}\n';
+  assert.equal(await load(streamed, 'manifest', '/px/m/token/index.m3u8', undefined, ServerLoader), streamed);
+  assert.ok(action, 'the streamed filter report also offers undo without a response header');
   action = null;
   const serverFailure = { getResponseHeader() { return JSON.stringify({ outcome: 'probe-failed' }); } };
   assert.equal(await load(unmarked, 'manifest', '/px/m/token/index.m3u8', serverFailure, ServerLoader),
