@@ -25,6 +25,8 @@ if (db.prepare('SELECT COUNT(*) AS n FROM configs').get().n === 0) {
   ins.run('内置CMS源', '', demo, 1, 1, Date.now());
   ins.run('饭太硬', 'http://www.饭太硬.net/tv', null, 1, 2, Date.now());
   ins.run('肥猫', 'http://肥猫.net/tv', null, 1, 3, Date.now());
+  ins.run('tv.999888987.xyz', 'http://tv.999888987.xyz/', null, 1, 4, Date.now());
+  ins.run('宿主机', 'http://host.docker.internal:18788/', null, 1, 5, Date.now());
 }
 
 // ---------- static files (pre-gzipped in memory) ----------

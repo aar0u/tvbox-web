@@ -218,6 +218,8 @@
   // Node uses the same playlist filter before writing a proxy response.
   if (typeof module !== 'undefined' && module.exports) { module.exports = filterPlaylist; return; }
 
+  bindSyncRepo($('#repoSel'));
+
   window.tvbPlayerLoading = function (player, loading) {
     var spinner = player.querySelector('.ext-startup-spinner');
     if (loading && !spinner) {
@@ -575,6 +577,24 @@
     var d = document.createElement('div'); d.textContent = msg; $('#toast').appendChild(d);
     setTimeout(function () { d.remove(); }, ms || 4000);
     return d;
+  }
+
+  function bindSyncRepo(select) {
+    if (!select) return;
+    var pending = Promise.resolve();
+    function remember() {
+      var repo = select.value;
+      if (!repo) return;
+      pending = pending.then(function () {
+        return fetch('/api/history/active-config', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ repo: repo })
+        }).then(function (response) { if (!response.ok) throw new Error('active config'); });
+      }).catch(function () { note('未能保存历史同步用的当前配置'); });
+    }
+    select.addEventListener('change', remember);
+    new MutationObserver(remember).observe(select, { childList: true });
+    remember();
   }
 
   // Re-fetches the selected config (same as the admin page's 刷新), then reloads so sites and views use it.

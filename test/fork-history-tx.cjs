@@ -11,9 +11,9 @@ delete process.env.FONGMI_USER;
 (async () => {
   try {
     const { db } = require('../server/db');
-    const { migrate, dedupe } = require('../server/ext/history');
+    const { migrate, dedupe, save } = require('../server/ext/history');
     migrate();
-    const { onSync, receiveHistory } = require('../server/ext/fongmi');
+    const { onSync, receiveHistory, register } = require('../server/ext/fongmi');
     const URL_ = 'http://fork-test.invalid/tv';
     db.prepare('INSERT INTO users(username,pw,is_admin,created) VALUES(?,?,1,?)').run('admin', 'x', Date.now());
     const cid = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,?,1,1,?)')
@@ -33,6 +33,7 @@ delete process.env.FONGMI_USER;
     assert.deepEqual(exported.targets.map((r) => [r.key, r.vodRemarks]), [['s@@@a@@@0', 'e1']]);
     const unknown = { url: 'http://unknown.invalid/' };
     assert.deepEqual(await pull(unknown), { config: unknown, targets: [] });
+    assert.equal((await pull({ type: 0 })).config.url, URL_);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM configs').get().n, 1);
     assert.deepEqual(rows().map((r) => r.vod_id), ['a']);
     console.log('ok mode=2 ignores device and force and exports without writing');
@@ -93,6 +94,25 @@ delete process.env.FONGMI_USER;
     await receiveHistory([{ key: 's@@@m1', createTime: Date.now() }], { url: 'http://child.invalid/b' }, false);
     assert.equal(siteOf('m1'), mid + '.1|s'); assert.equal(nConfigs(), c1, 'multi-repo child added as a new config');
     console.log('ok multi-repo child maps to <id>.<i>');
+
+    let updateActive;
+    register({
+      route(method, name, handler) {
+        assert.deepEqual([method, name], ['POST', '/api/history/active-config']);
+        updateActive = handler;
+      },
+      json: (_, body, status = 200) => ({ body, status }), readBody: async body => body,
+    });
+    const selection = { repo: `${mid}.1`, headers: { 'content-type': 'application/json' } };
+    assert.equal((await updateActive({ ...selection, headers: {} }, {}, { id: 1 })).status, 415);
+    assert.equal((await updateActive(selection, {}, { id: 2 })).status, 200);
+    await assert.rejects(pull({ type: 0 }), /请先在 TVBox Web 选择当前点播配置/);
+    assert.equal((await updateActive(selection, {}, { id: 1 })).status, 200);
+    const active = await pull({ type: 0 });
+    assert.deepEqual(active.config, { url: 'http://child.invalid/b', type: 0, name: 'b' });
+    assert.deepEqual(active.targets.map(row => row.key), ['s@@@m1@@@0']);
+    assert.equal((await pull(cfg)).config.url, URL_);
+    console.log('ok URL-less export follows the sync account’s selection, without changing explicit exports');
 
     // force paths live here, not over HTTP against real history; the fake peer must be non-loopback
     const http = require('node:http');

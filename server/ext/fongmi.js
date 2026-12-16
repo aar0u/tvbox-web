@@ -86,12 +86,45 @@ async function readSmall(res, max = 64) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function historyPayload(cfg, create) {
-  const repoId = repoFor(cfg, create);
-  if (repoId === null) return { config: cfg, targets: [] };
+const activeRepoKey = uid => `fongmi_active_repo:${uid}`;
+
+function enabledRepo(id) {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(id);
+  if (!match) return null;
+  const row = db.prepare('SELECT id, name, url, content FROM configs WHERE id=? AND enabled=1').get(Number(match[1]));
+  return row ? { row, childIndex: match[2] } : null;
+}
+
+function activeHistory() {
   const uid = syncUser();
+  let id = getSetting(activeRepoKey(uid));
+  if (!id) {
+    const rows = db.prepare('SELECT id FROM configs WHERE enabled=1 ORDER BY id LIMIT 2').all();
+    if (rows.length === 1) id = String(rows[0].id);
+  }
+  const selected = enabledRepo(id);
+  if (!selected) throw new Error('请先在 TVBox Web 选择当前点播配置');
+  const { row, childIndex } = selected;
+  const cached = cachedConfig(row);
+  const multi = cached?.kind === 'multi';
+  const source = childIndex == null ? (multi ? null : row) : (multi ? cached.urls[Number(childIndex)] : null);
+  if (!source) throw new Error('请先在 TVBox Web 选择多仓中的具体配置');
+  const url = normUrl(source.url);
+  if (!url) throw new Error('当前点播配置没有可同步的 URL');
+  remoteUrl(url, 'config.url');
+  const cfg = { url, type: 0, name: source.name || row.name };
+  if (repoFor(cfg, false) !== id) throw new Error('当前点播配置的 URL 与其他配置重复');
+  return historyForRepo(id, cfg, uid);
+}
+
+function historyForRepo(repoId, cfg, uid) {
   const rows = db.prepare('SELECT * FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated DESC').all(uid, repoId + '|%');
   return { config: cfg, targets: rows.map(r => toFongmi(r, repoId, Number(cfg.id) || 0)) };
+}
+
+function historyPayload(cfg, create) {
+  const repoId = repoFor(cfg, create);
+  return repoId === null ? { config: cfg, targets: [] } : historyForRepo(repoId, cfg, syncUser());
 }
 
 async function sendHistory(device, cfg, force) {
@@ -144,7 +177,7 @@ async function onSync(p) {
   const type = p.get('type'), mode = p.get('mode') || '0', force = p.get('force') === 'true';
   if (type !== 'history') throw new Error('仅支持 type=history');
   const cfg = JSON.parse(p.get('config') || '{}');
-  if (mode === '2') return historyPayload(cfg, false);
+  if (mode === '2') return normUrl(cfg?.url) ? historyPayload(cfg, false) : activeHistory();
   const send = p.get('device') && mode === '0', receive = mode === '0' || mode === '1';
   // Validate before sending: a rejected request must not reach the peer (possibly with force).
   const targets = receive ? JSON.parse(p.get('targets') || '[]') : null;
@@ -168,6 +201,19 @@ async function readForm(req) {
 
 const isLoopback = a => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 const text = (res, code, s) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(s); };
+
+function register({ route, json, readBody }) {
+  route('POST', '/api/history/active-config', async (req, res, user) => {
+    if (req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+      return json(res, { error: '仅支持 JSON 请求' }, 415);
+    }
+    const repo = (await readBody(req, 1024))?.repo;
+    if (typeof repo !== 'string' || !enabledRepo(repo)) return json(res, { error: '配置不存在或已停用' }, 400);
+    const key = activeRepoKey(user.id);
+    if (getSetting(key) !== repo) setSetting(key, repo);
+    return json(res, { ok: true });
+  });
+}
 
 function start({ jarProxy }) {
   const port = Number(process.env.FONGMI_PORT ?? 9978);
@@ -201,4 +247,4 @@ function start({ jarProxy }) {
   server.listen(port, () => console.log(`FongMi-compatible API on :${port}`));
 }
 
-module.exports = { start, toFongmi, receiveHistory, onSync };
+module.exports = { register, start, toFongmi, receiveHistory, onSync };

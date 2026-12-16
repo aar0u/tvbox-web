@@ -34,6 +34,7 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   const player = { appendChild: notice => { action = notice.button; } };
   const location = new URL('https://tvbox.invalid/');
   runInNewContext('(function () {\n' + source + '\n})();', { window, URL, location, AbortController, AbortSignal, setTimeout() {}, clearTimeout() {},
+    bindSyncRepo() {}, $() { return null; },
     document: { createElement: () => ({ appendChild(button) { this.button = button; }, remove() {} }) },
     fetch: async url => {
       if (url === '/api/player-diagnostics') return;
@@ -247,7 +248,7 @@ function playerPage() {
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     fetch(url, init) {
       if (url === '/api/player-diagnostics') reports.push(JSON.parse(init.body));
-      return Promise.resolve({ json: () => ({}) });
+      return Promise.resolve({ ok: true, json: () => ({}) });
     }
   });
   return { window, document, nodes, render, listeners, reports };
