@@ -262,6 +262,27 @@ test('show HLS throughput in the player badge when a fragment finishes', () => {
   assert.equal(nodes['#qbNet'].title, '当前下载速度（hls.js 估算）');
 });
 
+test('image retries stay pending until the final failure', () => {
+  const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
+  const handler = app.slice(app.indexOf('  window.__tvbImgErr ='), app.indexOf('  function img('));
+  const window = {}, classes = new Set(['ld']), attributes = {}, delayed = [], events = [];
+  const image = { src: '/poster.jpg', style: {}, classList: { add: c => classes.add(c), remove: c => classes.delete(c) },
+    getAttribute: key => key === 'src' ? image.src : attributes[key], setAttribute: (key, value) => { attributes[key] = value; },
+    dispatchEvent: event => events.push(event.type) };
+  runInNewContext(handler, { window, IMG_V: '3', setTimeout: fn => delayed.push(fn), Event: class { constructor(type) { this.type = type; } } });
+  window.__tvbImgErr(image);
+  assert.match(image.src, /^\/img\?/);
+  assert.equal(classes.has('ld'), false);
+  window.__tvbImgErr(image);
+  assert.equal(classes.size, 0);
+  assert.deepEqual(events, []);
+  assert.equal(delayed.length, 1);
+  delayed[0]();
+  window.__tvbImgErr(image);
+  assert.deepEqual([...classes], ['ext-img-failed']);
+  assert.deepEqual(events, ['tvb:poster-missing']);
+});
+
 test('detail and history use the same poster after trying saved, primary and matching sources', async () => {
   const { window, nodes, listeners, posterWrites } = playerPage();
   nodes['#dbg'] = { style: {} };
@@ -277,9 +298,12 @@ test('detail and history use the same poster after trying saved, primary and mat
   };
   const elements = { h1: { textContent: 'Title' }, '.iposter': poster };
   const info = { querySelector: s => elements[s] };
-  const sources = [{ s: 60, v: { vod_pic: '/wrong' } }];
-  const history = { site: '1|a', vod_id: '1', vod_name: 'Title', vod_pic: '/saved' };
-  const update = () => window.tvbDetailPoster(info, '/bad', sources, url => url, history, '1', s => s.toLowerCase());
+  const sources = [{ s: 60, v: { vod_name: 'Title', vod_pic: '/low-score' } }];
+  const vod = { vod_name: 'Title', vod_year: '2025', vod_pic: '/bad' };
+  const initial = { name: 'Title', year: '2025', pic: '/bad' };
+  const history = { site: '1|a', vod_id: '1', vod_name: 'Title', vod_year: '2025', vod_pic: '/saved' };
+  let media = { site: '1|b', id: '2' };
+  const update = () => window.tvbDetailPoster(info, vod, sources, url => url, history, media, s => String(s || '').toLowerCase(), initial);
   const fail = () => listeners['tvb:poster-missing']({ target: image });
   update();
   assert.equal(image.src, '/saved');
@@ -289,7 +313,13 @@ test('detail and history use the same poster after trying saved, primary and mat
   fail();
   assert.equal(placeholder, true);
   assert.equal(history.vod_pic, '/saved', 'leave the history row intact when all images fail');
-  sources.push({ s: 100, v: { vod_pic: '/good' } });
+  sources.push(
+    { s: 100, v: { vod_name: 'Unrelated title', vod_pic: '/wrong-title' } },
+    { s: 100, v: { vod_name: 'Title', vod_year: '2010', vod_pic: '/wrong-year' } },
+    { s: 100, v: { vod_name: 'Title', vod_year: '2025', vod_pic: '/outdated-summary' },
+      d: { vod: { vod_name: 'Title', vod_year: '2010', vod_pic: '/wrong-detail' } } },
+    { s: 100, v: { vod_name: 'Title', vod_year: '2025', vod_pic: '/good' } },
+  );
   update();
   assert.equal(image.src, '/good');
   assert.equal(placeholder, false);
@@ -299,7 +329,7 @@ test('detail and history use the same poster after trying saved, primary and mat
   const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
   const saveHistory = app.slice(app.indexOf('    function saveHistory('), app.indexOf('    var onHide ='));
   const saved = [];
-  const P = { repo: '1', site: 'b', id: '2', history, vod: { vod_name: 'Title', vod_pic: '/bad' }, lines: [{}], li: 0 };
+  const P = { repo: '1', site: 'b', id: '2', history, vod, lines: [{}], li: 0 };
   P.media = { site: '1|b', id: '2', vod: P.vod, flag: 'main', index: 0, name: '01' };
   const save = runInNewContext(saveHistory + '\nsaveHistory', {
     window, $: () => info, q: {}, video: { currentTime: 10, playbackRate: 1.5 }, navigator: {},
@@ -316,10 +346,45 @@ test('detail and history use the same poster after trying saved, primary and mat
   assert.equal(history.vod_pic, '/good');
   save(true);
   elements.h1 = { textContent: 'Other title' };
+  Object.assign(vod, { vod_name: 'Other title', vod_pic: '' });
   update();
-  assert.equal(image.src, '/bad', 'do not try another title’s history poster');
+  assert.equal(image, undefined, 'do not try another title’s history, source, or route poster');
+  assert.equal(placeholder, true);
   save(true);
   assert.deepEqual(saved, ['', '/good', ''], 'write only the cover that actually loaded');
+  assert.equal(posterWrites.length, 1);
+
+  Object.assign(initial, { name: 'Other title', pic: '/right-route' });
+  update();
+  assert.equal(image.src, '/right-route', 'still accept a route poster that belongs to the current title');
+
+  elements.h1 = { textContent: 'Title' };
+  Object.assign(vod, { vod_name: 'Title', vod_year: '2026', vod_pic: '/remake' });
+  delete history.vod_year;
+  update();
+  assert.equal(image.src, '/remake', 'an undated history row for a different item cannot supply a poster');
+  image.load();
+  assert.equal(posterWrites.length, 1, 'do not write the remake poster back to the old history row');
+
+  elements.h1 = { textContent: 'Title' };
+  vod.vod_year = '2010';
+  media = { site: '1|a', id: 1 };
+  update();
+  assert.equal(image.src, '/good', 'the exact history item can reuse its poster without a year');
+});
+
+test('a favorite saves the cover that loaded rather than the failed source URL', async () => {
+  const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
+  const source = app.slice(app.indexOf('    // ---- favorites ----'), app.indexOf('    // ---- history ----'));
+  const button = { dataset: {} }, covers = [];
+  runInNewContext(source, {
+    $: () => button, P: { repo: '1', site: 'a', id: '2', vod: { vod_name: 'Title', vod_pic: '/failed' } },
+    window: { tvbHistoryPoster: () => '/loaded' },
+    api(_path, options) { if (options) covers.push(options.body.vod_pic); return Promise.resolve({ list: [] }); },
+  });
+  button.onclick();
+  await Promise.resolve();
+  assert.deepEqual(covers, ['/loaded']);
 });
 
 test('a line without a match opens for manual selection, then stops the old episode and records the new one', () => {

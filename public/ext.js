@@ -318,25 +318,38 @@
     posterBackground(null);
     state.useNext();
   });
-  window.tvbDetailPoster = function (info, primary, sources, img, history, repo, normTitle) {
+  window.tvbDetailPoster = function (info, vod, sources, img, history, media, normTitle, initial) {
     if (!info) return;
     var heading = $('h1', info), title = normTitle(heading?.textContent), state = detailPosters.get(info);
+    var yearOf = value => /^\d{4}/.exec(String(value || '').trim())?.[0];
+    var year = yearOf(vod.vod_year), repo = media.site.split('|', 1)[0];
+    var sameYear = other => !year || !other || year === other;
+    function canReuse(site, id, otherYear) {
+      if (site?.split('|', 1)[0] !== repo || !sameYear(otherYear)) return false;
+      return (site === media.site && id != null && media.id != null && String(id) === String(media.id)) ||
+        (!!year && year === otherYear);
+    }
+    function matches(other) {
+      return !!title && !!other && title === normTitle(other.vod_name) && sameYear(yearOf(other.vod_year));
+    }
     if (!state || state.heading !== heading) {
-      var previous = state && title && state.title === title && state.repo === repo ? state.loaded || state.previous : '';
-      state = { heading: heading, title: title, repo: repo, previous: previous, tried: new Set() };
+      var previous = state && title && state.title === title && canReuse(state.site, state.id, state.year) ? state.loaded || state.previous : '';
+      state = { heading: heading, title: title, year: year, site: media.site, id: media.id, previous: previous, tried: new Set() };
       detailPosters.set(info, state);
       posterBackground(null);
     }
-    if (!(history?.site?.split('|')[0] === String(repo) && title && title === normTitle(history.vod_name))) history = null;
+    if (!(matches(history) && canReuse(history.site, history.vod_id, yearOf(history.vod_year)))) history = null;
+    var initialPic = initial && matches({ vod_name: initial.name, vod_year: initial.year }) ? initial.pic : '';
     state.useNext = function () {
       if (state.image) return;
       function untried(urls) {
         return urls.map(url => String(url || '').trim()).find(url => url && !state.tried.has(url));
       }
-      var pic = untried([state.previous, history?.vod_pic, primary]);
+      var pic = untried([state.previous, history?.vod_pic, vod.vod_pic, initialPic]);
       if (!pic) sources.some(function (c) {
-        if (c.s < 100) return false;
-        pic = untried([c.d?.vod?.vod_pic, c.v.vod_pic]);
+        var detail = c.d?.vod;
+        if (c.s < 100 || !matches(detail || c.v)) return false;
+        pic = untried([detail?.vod_pic, matches(c.v) ? c.v.vod_pic : '']);
         return !!pic;
       });
       var poster = $('.iposter', info);
@@ -409,44 +422,6 @@
     a.href = '#/browse'; a.setAttribute('data-k', 'browse'); a.textContent = '站点';
     lastCat.after(a);
   }
-
-  var css = document.createElement('style');
-  css.textContent = '.ext-cfg textarea{min-height:80px;resize:vertical;font:12px monospace}' +
-    // native arrows overlap the pill border and long text
-    '#repoSel,.pbtns select,.bar select{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;' +
-    'background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");' +
-    'background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}' +
-    '.pbtns select{padding-left:14px}' +
-    // logo text is just "TVBox": the header row has no width to spare
-    '.logo span{display:none}' +
-    // below 1028px the one-row header cuts category tabs; the clock's 53px goes to them (upstream hides it below 761px)
-    '@media(max-width:1027px){#clock{display:none}}' +
-    '.hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}' +
-    'html:has(.ext-web-fs){overflow:hidden}#app:has(.ext-web-fs){animation:none}' +
-    'html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}' +
-    '#app .detail>.ext-web-fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:#000}' +
-    '.ext-web-fs>#pl{flex:1;min-height:0;height:auto;aspect-ratio:auto;margin:0;padding:0;border-radius:0;box-shadow:none}' +
-    '.ext-web-fs>#pl video{object-fit:contain}' +
-    '.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}' +
-    '.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}' +
-    '.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));color:rgba(255,255,255,.8);font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;pointer-events:none}' +
-    '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
-    '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
-    '#pl>.ext-startup-spinner{position:absolute;z-index:2;top:calc(50% - 38px);inset-inline:0;margin-inline:auto;pointer-events:none}' +
-    '.iposter.ext-poster-empty{display:grid;place-items:center;background:#1d2025;color:#aeb3bf;font-size:13px}' +
-    '.ext-player-overlays{position:absolute;inset:0 0 auto;pointer-events:none}' +
-    '#pl .ext-player-overlays>.ov{position:static}' +
-    '#pl .ext-player-overlays>#qb{position:relative;width:fit-content}' +
-    '#pl:is(:hover,.show):not(:is(:fullscreen,:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active,.show)) #qb{top:0}' +
-    'body.watching #qb .qb-dot{display:none}' +
-    '#pl:not(:hover):not(.show) .ext-player-overlays>.ov,' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active):not(.show) .ext-player-overlays>.ov,' +
-    '#pl:not(.ext-pointer-active) #qb.ext-badge-idle{display:none}' +
-    '#pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}' +
-    ':is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}' +
-    // Linux Chrome styles the option popup from page CSS: light text on a light popup without this
-    'select{color-scheme:dark}select option{background-color:#1d2025;color:#f2f3f5}select option:disabled{color:#6b6f78}';
-  document.head.appendChild(css);
 
   var siteNames = {}; // repo -> Promise of {siteKey: name}
   function siteName(repo, key) {

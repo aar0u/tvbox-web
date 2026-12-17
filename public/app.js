@@ -53,15 +53,20 @@
   function picUrl(src) { src = String(src || '').trim(); if (!src) return ''; if (/^\/\//.test(src)) src = 'https:' + src; return /@(Referer|User-Agent|Cookie|Origin)=/i.test(src) ? '/img?v=' + IMG_V + '&u=' + encodeURIComponent(src) : src; }
   // poster error handling: direct URL failed -> retry through the router (/img); /img failed -> one delayed retry; then a placeholder.
   window.__tvbImgErr = function (el) {
-    var o = el.getAttribute('data-o') || '', n = Number(el.getAttribute('data-n') || 0);
-    if (n >= 1) el.classList.add('ld');
+    var n = Number(el.getAttribute('data-n') || 0), src = el.getAttribute('src') || '';
+    el.classList.remove('ld');
     el.setAttribute('data-n', n + 1);
-    if (n === 0 && o.indexOf('/img?') !== 0) { el.src = '/img?v=' + IMG_V + '&u=' + encodeURIComponent(o); return; }
+    if (n === 0 && src.indexOf('/img?') !== 0) { el.src = '/img?v=' + IMG_V + '&u=' + encodeURIComponent(src); return; }
     if (n <= 1) { setTimeout(function () { var b = el.getAttribute('src') || ''; el.src = b.replace(/&r=\d+/, '') + '&r=' + Date.now(); }, 1200 + Math.random() * 1500); return; }
+    el.classList.add('ext-img-failed');
     el.style.visibility = 'hidden';
     el.dispatchEvent(new Event('tvb:poster-missing', { bubbles: true }));
   };
-  function img(src) { var o = String(src || '').trim(); if (/^\/\//.test(o)) o = 'https:' + o; src = picUrl(o); return src ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(src) + '" onload="this.classList.add(\'ld\')" onerror="__tvbImgErr(this)" data-o="' + esc(/@(Referer|User-Agent|Cookie|Origin)=/i.test(o) ? src : o) + '">' : ''; }
+  function img(src) {
+    src = picUrl(src); if (!src) return '';
+    return '<img class="ext-poster-image" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(src) + '" onload="this.classList.add(\'ld\')" onerror="__tvbImgErr(this)">' +
+      '<span class="spin ext-poster-spinner" role="status" aria-label="封面加载中"></span>';
+  }
   function vodCard(v, site, siteName) {
     return '<div class="vod" tabindex="0" data-site="' + esc(site) + '" data-id="' + esc(v.vod_id) + '" data-name="' + esc(v.vod_name) + '" data-pic="' + esc(v.vod_pic) + '">' +
       '<div class="pic">' + img(v.vod_pic) + (siteName ? '<span class="site">' + esc(siteName) + '</span>' : '') + (v.vod_remarks ? '<span class="rm">' + esc(v.vod_remarks) + '</span>' : '') + '</div>' +
@@ -252,9 +257,8 @@
     api('/api/history').then(function (j) {
       var l = (j.list || []).slice(0, 15); if (!l.length) return;
       $('#contStrip').innerHTML = l.map(function (h) {
-        var repo = h.site.split('|')[0], key = h.site.slice(repo.length + 1), pct = h.duration ? Math.min(100, Math.round(h.position / h.duration * 100)) : 0;
-        return '<div class="vod" tabindex="0" data-hist="1" data-repo="' + esc(repo) + '" data-site="' + esc(key) + '" data-id="' + esc(h.vod_id) + '" data-name="' + esc(h.vod_name) + '" data-pic="' + esc(h.vod_pic) + '"><div class="pic">' + img(h.vod_pic) +
-          '<span class="rm">' + esc(h.ep_name || '') + '</span><span class="prog"><i style="width:' + pct + '%"></i></span></div><div class="nm">' + esc(h.vod_name) + '</div></div>';
+        return '<div class="vod" tabindex="0" data-hist="1"' + historyAttrs(h) + '><div class="pic">' + img(h.vod_pic) +
+          '<span class="rm">' + esc(h.ep_name || '') + '</span><span class="prog">' + historyProgress(h) + '</span></div><div class="nm">' + esc(h.vod_name) + '</div></div>';
       }).join('');
       $('#contRow').classList.remove('hidden');
     }).catch(function () { });
@@ -448,6 +452,14 @@
     cleanup = function () { es.close(); };
   }
 
+  function historyAttrs(h) {
+    var repo = h.site.split('|', 1)[0], key = h.site.slice(repo.length + 1);
+    return ' data-repo="' + esc(repo) + '" data-site="' + esc(key) + '" data-id="' + esc(h.vod_id) + '" data-name="' + esc(h.vod_name) + '" data-pic="' + esc(h.vod_pic) + '"';
+  }
+  function historyProgress(h) {
+    var pct = h.duration ? Math.min(100, Math.round(h.position / h.duration * 100)) : 0;
+    return '<i style="width:' + pct + '%"></i>';
+  }
   function histGo(el) {
     var a = function (k) { return el.getAttribute('data-' + k) || ''; };
     go('/detail', { repo: a('repo'), site: a('site'), id: a('id'), name: a('name'), pic: a('pic') });
@@ -457,10 +469,8 @@
     function load() {
       api('/api/history').then(function (j) {
         $('#lst').innerHTML = j.list.map(function (h) {
-          var repo = h.site.split('|')[0], key = h.site.slice(repo.length + 1);
-          var pct = h.duration ? Math.min(100, Math.round(h.position / h.duration * 100)) : 0;
-          return '<div class="hitem" data-repo="' + esc(repo) + '" data-site="' + esc(key) + '" data-id="' + esc(h.vod_id) + '" data-name="' + esc(h.vod_name) + '" data-pic="' + esc(h.vod_pic) + '">' +
-            img(h.vod_pic) + '<div class="t"><div>' + esc(h.vod_name) + '</div><div class="muted">' + esc(h.ep_name || '') + ' · ' + fmtTime(h.position) + (h.duration ? ' / ' + fmtTime(h.duration) : '') + '</div><div class="muted" style="font-size:11px">' + esc(new Date(h.updated).toLocaleString()) + '</div><div class="progress"><i style="width:' + pct + '%"></i></div></div><button class="x" data-del="1">✕</button></div>';
+          return '<div class="hitem"' + historyAttrs(h) + '><div class="ext-history-poster">' + img(h.vod_pic) +
+            '</div><div class="t"><div>' + esc(h.vod_name) + '</div><div class="muted">' + esc(h.ep_name || '') + ' · ' + fmtTime(h.position) + (h.duration ? ' / ' + fmtTime(h.duration) : '') + '</div><div class="muted" style="font-size:11px">' + esc(new Date(h.updated).toLocaleString()) + '</div><div class="progress">' + historyProgress(h) + '</div></div><button class="x" data-del="1">✕</button></div>';
         }).join('') || '<div class="empty">还没有观看记录</div>';
       }).catch(function (e) { $('#lst').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
     }
@@ -579,7 +589,7 @@
       });
     }
     function renderInfo() {
-      var v = P.vod, primary = v.vod_pic || q.pic;
+      var v = P.vod, primary = v.vod_pic;
       if (!window.tvbDetailPoster && primary) $('#dbg').style.backgroundImage = 'url("' + picUrl(primary).replace(/"/g, '%22') + '")';
       $('#info').innerHTML = (!window.tvbDetailPoster && primary ? '<div class="iposter">' + img(primary) + '</div>' : '') + '<div class="itxt"><h1>' + esc(v.vod_name) + '</h1><div class="meta">' + esc([v.vod_year, v.vod_area, v.type_name, v.vod_remarks].filter(function (x) { return x && !/^(年份|地区|类型|更新信息)$/.test(x); }).join(' · ')) + ' · 来源：' + esc(siteName(P.site)) + '</div>' +
         (v.vod_actor && v.vod_actor !== '主演' ? '<div class="meta">主演：' + esc(v.vod_actor) + '</div>' : '') +
@@ -639,7 +649,7 @@
     function renderSrcs() {
       if (P.destroyed) return;
       var box = $('#srcs'); if (!box) return; var cur = srcCur();
-      if (P.vod && window.tvbDetailPoster) window.tvbDetailPoster($('#info'), P.vod.vod_pic || q.pic, P.srcs, img, P.history, P.repo, normTitle);
+      if (P.vod && window.tvbDetailPoster) window.tvbDetailPoster($('#info'), P.vod, P.srcs, img, P.history, { site: P.repo + '|' + P.site, id: P.id }, normTitle, q);
       var list = P.srcs.filter(function (c) { return c.s >= 100 || c === cur; }).sort(function (a, b) {
         return (b === cur) - (a === cur) || ((b.ok === true) - (a.ok === true)) || ((a.ok === false) - (b.ok === false)) || ((b.dir || 0) - (a.dir || 0)) || (srcTier(b.q) - srcTier(a.q)) || ((a.ms || 9e9) - (b.ms || 9e9));
       });
@@ -662,7 +672,6 @@
         if (P.destroyed) return;
         var found = window.tvbFindEpisode ? window.tvbFindEpisode(d.lines, epName) : null;
         c.d = d; P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = found ? found.li : 0; P.ei = found ? found.ei : epMatch(d.lines[0].eps, epName, epIdx);
-        if (!P.vod.vod_pic) P.vod.vod_pic = q.pic;
         renderInfo(); renderLines(); favState(); playCurrent(found ? pos : 0, '手动换源');
       }).catch(function (er) { if (P.destroyed) return; c.ok = false; renderSrcs(); toast('该来源打开失败：' + er.message); msg(''); });
     };
@@ -733,7 +742,7 @@
     function favState() { api('/api/fav').then(function (j) { var on = j.list.some(function (f) { return f.site === P.repo + '|' + P.site && f.vod_id === String(P.id); }); $('#bFav').textContent = on ? '★ 已收藏' : '☆ 收藏'; $('#bFav').dataset.on = on ? '1' : ''; }); }
     $('#bFav').onclick = function () {
       var on = this.dataset.on; var site = P.repo + '|' + P.site;
-      (on ? api('/api/fav?' + qs({ site: site, id: P.id }), { method: 'DELETE' }) : api('/api/fav', { method: 'POST', body: { site: site, vod_id: P.id, vod_name: P.vod.vod_name, vod_pic: P.vod.vod_pic, remarks: P.vod.vod_remarks } })).then(favState);
+      (on ? api('/api/fav?' + qs({ site: site, id: P.id }), { method: 'DELETE' }) : api('/api/fav', { method: 'POST', body: { site: site, vod_id: P.id, vod_name: P.vod.vod_name, vod_pic: window.tvbHistoryPoster?.($('#info')) || P.vod.vod_pic, remarks: P.vod.vod_remarks } })).then(favState);
     };
 
     // ---- history ----
@@ -766,9 +775,9 @@
       var url = src.url;
       var media = { site: P.repo + '|' + P.site, id: P.id, vod: P.vod, flag: P.lines[P.li].flag, index: P.ei, name: curEpName(), token: token };
       P.resumeAt = !original && !resumeRetry && window.tvbStartPosition ? window.tvbStartPosition(startAt, P.history, src) : startAt || 0;
-      var started = false, wasPaused = false, failedWhilePaused = false;
+      var started = false, pausedAt = null, failedWhilePaused = false;
       function refreshOnResume() {
-        var pos = video.currentTime;
+        var pos = video.currentTime || pausedAt || 0;
         destroyEngine();
         playCurrent(pos, 'resume', false, original);
       }
@@ -779,7 +788,7 @@
           why: why, waits: waitCount,
           started: started, transport: src.mode, proxySegments: src.sp, mediaType: src.type
         } }));
-        if (wasPaused && !video.ended) {
+        if (pausedAt !== null && !video.ended) {
           if (video.paused) failedWhilePaused = true;
           else refreshOnResume();
           return;
@@ -840,13 +849,21 @@
       }
       // stall watchdog
       var lastPos = -1, stallSince = 0, waits = [];
-      video.onpause = function () { if (started && token === P.playToken && P.media && !video.ended) wasPaused = true; };
+      video.onpause = function () {
+        if (started && token === P.playToken && P.media && !video.ended && !video.error && !failedWhilePaused) pausedAt = video.currentTime;
+      };
       video.onplay = function () {
-        if (P.destroyed || token !== P.playToken || !wasPaused) return;
+        if (P.destroyed || token !== P.playToken || pausedAt === null) return;
         waits.length = 0; lastPos = video.currentTime; stallSince = 0;
-        if (failedWhilePaused) refreshOnResume();
+        if (failedWhilePaused || (pausedAt > 0 && !video.currentTime && !video.seeking)) refreshOnResume();
+      };
+      video.ontimeupdate = function () {
+        if (token === P.playToken && !video.paused && !video.seeking && pausedAt !== null && video.currentTime > pausedAt) pausedAt = null;
       };
       video.onseeking = function () { if (token !== P.playToken) return; waits.length = 0; lastPos = video.currentTime; stallSince = 0; };
+      video.onseeked = function () {
+        if (token === P.playToken && video.paused && pausedAt !== null && video.readyState && !video.error && !failedWhilePaused) pausedAt = video.currentTime;
+      };
       video.onwaiting = function () { if (!started || token !== P.playToken || video.seeking || video.paused) return; var t = Date.now(); waits.push(t); waits = waits.filter(function (x) { return t - x < 90000; }); if (waits.length >= 5) { var count = waits.length; waits = []; fail('频繁卡顿', count); } };
       var check = function () {
         if (token !== P.playToken) return;
@@ -1042,7 +1059,6 @@
         if (adopted || P.destroyed) return; adopted = true; es.close(); clearTimeout(raceTimer);
         P.history = h;
         P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = 0; P.ei = 0;
-        if (!P.vod.vod_pic) P.vod.vod_pic = q.pic;
         P.cands = cands.filter(function (x) { return x !== c; });
         var start = window.tvbRestoreHistory ? window.tvbRestoreHistory(P, h) : 0;
         if (start > 5) toast('从 ' + fmtTime(start) + ' 继续播放（' + (h.ep_name || '') + '）');

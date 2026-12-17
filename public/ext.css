@@ -1,0 +1,50 @@
+.ext-cfg textarea{min-height:80px;resize:vertical;font:12px monospace}
+/* Native arrows overlap these pills. */
+#repoSel,.pbtns select,.bar select{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
+.pbtns select{padding-left:14px}
+.logo span{display:none}
+/* Keep the category tabs visible when the header is too narrow for the clock. */
+@media(max-width:1027px){#clock{display:none}}
+.hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}
+
+html:has(.ext-web-fs){overflow:hidden}
+#app:has(.ext-web-fs){animation:none}
+html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
+#app .detail>.ext-web-fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:#000}
+.ext-web-fs>#pl{flex:1;min-height:0;height:auto;aspect-ratio:auto;margin:0;padding:0}
+:is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl){border-radius:0;box-shadow:none;outline:none;transition:none}
+.ext-web-fs>#pl video{object-fit:contain}
+.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}
+.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}
+.ext-fs-clock{display:none;position:absolute;z-index:5;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));color:rgba(255,255,255,.8);font-size:12px;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;pointer-events:none}
+.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}
+.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}
+
+#pl>.ext-startup-spinner,.ext-poster-spinner{position:absolute;inset-inline:0;margin-inline:auto;pointer-events:none}
+#pl>.ext-startup-spinner{z-index:2;top:calc(50% - 38px)}
+#app .ext-poster-image:not(.ld){visibility:hidden}
+#app :is(.vod:not(.skel)>.pic,.ext-history-poster):not(:has(>img:not(.ext-img-failed)))::after{content:"暂无封面";position:absolute;inset:50% 0 auto;transform:translateY(-50%);background:none;box-shadow:none;opacity:1;color:#aeb3bf;font-size:12px;text-align:center;pointer-events:none}
+.ext-poster-spinner{display:none;z-index:1;top:calc(50% - 8px)}
+.ext-poster-image:not(.ld,.ext-img-failed)+.ext-poster-spinner{display:block}
+.ext-history-poster{position:relative;flex:0 0 54px;height:76px;overflow:hidden;border-radius:6px;background:#22252b}
+.ext-history-poster img{display:block;width:100%;height:100%;object-fit:cover}
+.iposter.ext-poster-empty,.iposter:has(>img.ext-img-failed)::after{display:grid;place-items:center;background:#1d2025;color:#aeb3bf;font-size:13px}
+.iposter:has(>img.ext-img-failed)::after{content:"暂无封面";position:absolute;inset:0;pointer-events:none}
+
+.ext-player-overlays{position:absolute;inset:0 0 auto;pointer-events:none}
+#pl .ext-player-overlays>.ov{position:static}
+#pl .ext-player-overlays>#qb{position:relative;width:fit-content}
+#pl:is(:hover,.show):not(:is(:fullscreen,:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active,.show)) #qb{top:0}
+body.watching #qb .qb-dot{display:none}
+#pl:not(:hover):not(.show) .ext-player-overlays>.ov,
+:is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl):not(.ext-pointer-active):not(.show) .ext-player-overlays>.ov,
+#pl:not(.ext-pointer-active) #qb.ext-badge-idle{display:none}
+#pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
+:is(#pl:fullscreen,#pl:-webkit-full-screen,.ext-web-fs>#pl)>.ext-fs-clock{display:block}
+
+/* Linux Chrome uses the page colors for its native dropdown. */
+select{color-scheme:dark}
+select option{background-color:#1d2025;color:#f2f3f5}
+select option:disabled{color:#6b6f78}

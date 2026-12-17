@@ -192,9 +192,16 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
   const cfg = await config.getRepo(repoId);
   let list = cfg.sites.filter(s => s.searchable !== 0 && supported(s));
   if (only) list = list.filter(s => only.includes(s.key));
-  const alive = list.filter(s => !isDead(`${repoId}|${s.key}`));
-  // recently dead sites are not called, but their last good answer (12h stale cache) still counts
-  for (const s of list) if (!alive.includes(s)) { const old = loadStale(`${repoId}|${s.key}|search|${JSON.stringify([wd, false, 1])}`); if (old && old.list && old.list.length) onResult({ site: s.key, siteName: s.name, ms: 0, list: old.list, stale: true }); }
+  const alive = [], skipped = [], args = [wd, false, 1];
+  for (const site of list) (isDead(`${repoId}|${site.key}`) ? skipped : alive).push(site);
+  // Do not reopen a dead site just to return its last good answer.
+  if (skipped.length) {
+    const suffix = `|search|${JSON.stringify(args)}`;
+    for (const site of skipped) {
+      const old = loadStale(`${repoId}|${site.key}${suffix}`);
+      if (old?.list?.length) onResult({ site: site.key, siteName: site.name, ms: 0, list: old.list, stale: true });
+    }
+  }
   alive.sort((a, b) => speedScore(`${repoId}|${a.key}`) - speedScore(`${repoId}|${b.key}`));
   let idx = 0;
   const worker = async () => {
@@ -203,7 +210,7 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
       const t0 = Date.now();
       try {
         const to = s.kind === 'cms' ? timeout : s.kind === 'csp' ? timeout + 8000 : timeout + 4000;
-        const r = await withTimeout(siteCall(repoId, s.key, 'search', [wd, false, 1]), to);
+        const r = await withTimeout(siteCall(repoId, s.key, 'search', args), to);
         onResult({ site: s.key, siteName: s.name, ms: Date.now() - t0, list: (r && r.list) || [] });
       } catch (e) {
         onResult({ site: s.key, siteName: s.name, ms: Date.now() - t0, list: [], error: String(e.message || e).slice(0, 120) });
@@ -211,7 +218,7 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, alive.length) }, worker));
-  return { total: list.length, searched: alive.length, skipped: list.length - alive.length };
+  return { total: list.length, searched: alive.length, skipped: skipped.length };
 }
 
 module.exports = { runtimeUrl, runtimeToken, siteCall, searchAll, findSite, supported, isDead, speedScore, health, clearCache: () => cache.clear(), stale };

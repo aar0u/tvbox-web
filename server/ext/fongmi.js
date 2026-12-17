@@ -45,7 +45,7 @@ function repoFor(cfg, create = true) {
   const sort = db.prepare('SELECT COALESCE(MAX(sort),0)+1 AS s FROM configs').get().s;
   const { lastInsertRowid } = db.prepare('INSERT INTO configs(name,url,content,enabled,sort,created) VALUES(?,?,NULL,1,?,?)')
     .run(String(cfg.name || '').trim() || u.host, url, sort, Date.now());
-  console.log('[fongmi] added config from sync:', url);
+  console.log('[fongmi] added config from sync:', lastInsertRowid);
   return String(lastInsertRowid);
 }
 
@@ -136,12 +136,12 @@ async function sendHistory(device, cfg, force) {
   try {
     const res = await fetch(base + '/action?do=sync&mode=0&type=history' + (force ? '&force=true' : ''),
       { method: 'POST', body, redirect: 'manual', signal: AbortSignal.timeout(10000) });
-    ok = res.status === 200 && (await readSmall(res)) === 'OK';
+    if (res.status === 200) ok = (await readSmall(res)) === 'OK';
+    else await res.body?.cancel();
   } catch { /* reported below */ }
   if (!ok) throw new Error('同步发送失败：对端不可达或未回复 OK');
 }
 
-// FongMi History.sync merge rule; the SQL mirrors POST /api/history in server/index.js.
 async function receiveHistory(targets, cfg, force) {
   const repoId = repoFor(cfg), uid = syncUser();
   const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');

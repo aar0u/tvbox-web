@@ -61,6 +61,34 @@ for (const failedWhilePaused of [true, false]) {
   assert.deepEqual(failures, []);
 }
 
+for (const mediaError of [false, true]) {
+  const { video, retries, advance } = player();
+  video.paused = true;
+  video.onpause();
+  advance(60000);
+  video.currentTime = 0;
+  if (mediaError) video.onerror();
+  assert.deepEqual(retries, [], 'leave paused playback alone');
+  video.paused = false;
+  video.onplay();
+  assert.deepEqual(retries, [[24, 'resume']], 'a reset media clock cannot erase the pause point');
+}
+
+{
+  const { video, failures, retries } = player();
+  video.paused = true;
+  video.onpause();
+  Object.assign(video, { readyState: 2, currentTime: 0 });
+  video.onseeked();
+  video.paused = false;
+  video.onplay();
+  assert.deepEqual(retries, [], 'honor a completed user seek to the beginning');
+  video.currentTime = 1;
+  video.ontimeupdate();
+  video.onerror();
+  assert.deepEqual(failures, ['播放错误'], 'after playback advances, use ordinary failover again');
+}
+
 {
   const { video, failures, retries } = player(true);
   video.onerror();

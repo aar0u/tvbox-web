@@ -8,7 +8,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 2. Fix root causes. Do not use DOM rewriting, retry timers, or magic sizes to hide a bug.
 3. Keep `git merge upstream/main` low-conflict.
    - Before editing an upstream file, use a fork-only file or an existing hook if possible.
-   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/favicon.svg`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, and this file.
+   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/ext.css`, `public/favicon.svg`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, and this file.
    - Add an upstream hook only when needed. Keep fork state and feature logic outside upstream files.
    - Fix upstream bugs in place with the smallest diff. Do not reformat or move upstream code.
    - Before finishing, inspect every upstream hunk. Keep only root-cause fixes and required hooks. Update the table below when an upstream-file change is retained.
