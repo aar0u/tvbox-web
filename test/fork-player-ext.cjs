@@ -23,8 +23,7 @@ function tsSample(seconds) {
 }
 
 test('HLS receives confirmed ads removed before playback and unsupported lists unchanged', async t => {
-  const loader = extension.indexOf('  window.tvbHlsPlaylistLoader');
-  const source = extension.slice(extension.indexOf('  function readPcr('), extension.indexOf('\n  };', loader) + '\n  };'.length);
+  const source = extension.slice(extension.indexOf('  function readPcr('), extension.indexOf('  var detailPosters'));
   let requested, loaderConfig, startupTimeout;
   const window = { Hls: { DefaultConfig: { loader: class {
     load(ctx, config, callbacks) { requested = ctx.url; loaderConfig = config; callbacks.onSuccess({ data: ctx.text }, {}, ctx, ctx.network); }
@@ -235,7 +234,7 @@ test('a slow early PCR probe does not block checking a later ad', async () => {
 });
 
 function playerPage() {
-  const nodes = { '#app': {} }, listeners = {}, reports = [];
+  const nodes = { '#app': {} }, listeners = {}, reports = [], posterWrites = [];
   const document = {
     title: 'TVBox Web', querySelector: s => nodes[s], querySelectorAll: () => [],
     addEventListener: (event, fn) => { listeners[event] = fn; },
@@ -248,10 +247,11 @@ function playerPage() {
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     fetch(url, init) {
       if (url === '/api/player-diagnostics') reports.push(JSON.parse(init.body));
+      if (url === '/api/history/poster') posterWrites.push(JSON.parse(init.body));
       return Promise.resolve({ ok: true, json: () => ({}) });
     }
   });
-  return { window, document, nodes, render, listeners, reports };
+  return { window, document, nodes, render, listeners, reports, posterWrites };
 }
 
 test('show HLS throughput in the player badge when a fragment finishes', () => {
@@ -260,6 +260,66 @@ test('show HLS throughput in the player badge when a fragment finishes', () => {
   listeners['tvb:bandwidth']({ target: { id: 'vd' }, detail: { bitsPerSecond: 3_200_000 } });
   assert.equal(nodes['#qbNet'].textContent, '直连 · 400 KB/s');
   assert.equal(nodes['#qbNet'].title, '当前下载速度（hls.js 估算）');
+});
+
+test('detail and history use the same poster after trying saved, primary and matching sources', async () => {
+  const { window, nodes, listeners, posterWrites } = playerPage();
+  nodes['#dbg'] = { style: {} };
+  let image, placeholder;
+  const poster = {
+    classList: { toggle(_class, value) { placeholder = value; } },
+    querySelector: () => image,
+    set innerHTML(url) {
+      if (image) image.isConnected = false;
+      image = { src: url, isConnected: true, closest: () => info, addEventListener(_event, fn) { this.load = fn; } };
+    },
+    set textContent(value) { if (image) image.isConnected = false; image = undefined; assert.equal(value, '暂无封面'); },
+  };
+  const elements = { h1: { textContent: 'Title' }, '.iposter': poster };
+  const info = { querySelector: s => elements[s] };
+  const sources = [{ s: 60, v: { vod_pic: '/wrong' } }];
+  const history = { site: '1|a', vod_id: '1', vod_name: 'Title', vod_pic: '/saved' };
+  const update = () => window.tvbDetailPoster(info, '/bad', sources, url => url, history, '1', s => s.toLowerCase());
+  const fail = () => listeners['tvb:poster-missing']({ target: image });
+  update();
+  assert.equal(image.src, '/saved');
+  const stale = image;
+  fail();
+  assert.equal(image.src, '/bad');
+  fail();
+  assert.equal(placeholder, true);
+  assert.equal(history.vod_pic, '/saved', 'leave the history row intact when all images fail');
+  sources.push({ s: 100, v: { vod_pic: '/good' } });
+  update();
+  assert.equal(image.src, '/good');
+  assert.equal(placeholder, false);
+  stale.load();
+  assert.deepEqual(posterWrites, []);
+
+  const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
+  const saveHistory = app.slice(app.indexOf('    function saveHistory('), app.indexOf('    var onHide ='));
+  const saved = [];
+  const P = { repo: '1', site: 'b', id: '2', history, vod: { vod_name: 'Title', vod_pic: '/bad' }, lines: [{}], li: 0 };
+  P.media = { site: '1|b', id: '2', vod: P.vod, flag: 'main', index: 0, name: '01' };
+  const save = runInNewContext(saveHistory + '\nsaveHistory', {
+    window, $: () => info, q: {}, video: { currentTime: 10, playbackRate: 1.5 }, navigator: {},
+    P, normTitle: s => s.toLowerCase(),
+    fetch: (_url, { body }) => { const h = JSON.parse(body); assert.deepEqual([h.ep_name, h.position, h.playback_rate], ['01', 10, 1.5]); saved.push(h.vod_pic); return Promise.resolve(); }
+  });
+  Object.assign(P, { ei: 1, lines: [{ flag: 'main', eps: [{ name: '01' }, { name: '02' }] }] });
+  save(true);
+  assert.deepEqual(saved, ['']);
+  image.load();
+  assert.equal(nodes['#dbg'].style.backgroundImage, 'url("/good")');
+  assert.deepEqual(posterWrites, [{ site: '1|a', vod_id: '1', vod_name: 'Title', vod_pic: '/good' }]);
+  await Promise.resolve();
+  assert.equal(history.vod_pic, '/good');
+  save(true);
+  elements.h1 = { textContent: 'Other title' };
+  update();
+  assert.equal(image.src, '/bad', 'do not try another title’s history poster');
+  save(true);
+  assert.deepEqual(saved, ['', '/good', ''], 'write only the cover that actually loaded');
 });
 
 test('a line without a match opens for manual selection, then stops the old episode and records the new one', () => {

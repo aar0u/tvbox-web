@@ -300,6 +300,70 @@
     };
   };
 
+  var detailPosters = new WeakMap();
+  function posterBackground(image) {
+    var bg = $('#dbg'), url = image && (image.currentSrc || image.src);
+    if (bg) bg.style.backgroundImage = url ? 'url(' + JSON.stringify(url) + ')' : '';
+  }
+  window.tvbHistoryPoster = function (info) {
+    var state = detailPosters.get(info);
+    return state && state.heading === $('h1', info) ? state.loaded || '' : '';
+  };
+  document.addEventListener('tvb:poster-missing', function (e) {
+    var state = detailPosters.get(e.target.closest('#info'));
+    if (!state || state.image !== e.target) return;
+    if (state.current === state.previous) state.previous = '';
+    state.image = null;
+    state.loaded = '';
+    posterBackground(null);
+    state.useNext();
+  });
+  window.tvbDetailPoster = function (info, primary, sources, img, history, repo, normTitle) {
+    if (!info) return;
+    var heading = $('h1', info), title = normTitle(heading?.textContent), state = detailPosters.get(info);
+    if (!state || state.heading !== heading) {
+      var previous = state && title && state.title === title && state.repo === repo ? state.loaded || state.previous : '';
+      state = { heading: heading, title: title, repo: repo, previous: previous, tried: new Set() };
+      detailPosters.set(info, state);
+      posterBackground(null);
+    }
+    if (!(history?.site?.split('|')[0] === String(repo) && title && title === normTitle(history.vod_name))) history = null;
+    state.useNext = function () {
+      if (state.image) return;
+      function untried(urls) {
+        return urls.map(url => String(url || '').trim()).find(url => url && !state.tried.has(url));
+      }
+      var pic = untried([state.previous, history?.vod_pic, primary]);
+      if (!pic) sources.some(function (c) {
+        if (c.s < 100) return false;
+        pic = untried([c.d?.vod?.vod_pic, c.v.vod_pic]);
+        return !!pic;
+      });
+      var poster = $('.iposter', info);
+      if (!poster) { poster = document.createElement('div'); poster.className = 'iposter'; info.prepend(poster); }
+      poster.classList.toggle('ext-poster-empty', !pic);
+      if (!pic) { poster.textContent = '暂无封面'; return; }
+      state.tried.add(pic);
+      state.current = pic;
+      poster.innerHTML = img(pic);
+      var image = state.image = $('img', poster);
+      if (!image) return;
+      function loaded() {
+        if (detailPosters.get(info) !== state || state.image !== image || !image.isConnected) return;
+        state.loaded = pic;
+        posterBackground(image);
+        if (history?.vod_id == null || history.vod_pic === pic) return;
+        void fetch('/api/history/poster', {
+          method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ site: history.site, vod_id: String(history.vod_id), vod_name: heading?.textContent, vod_pic: pic })
+        }).then(function (response) { if (response.ok) history.vod_pic = pic; }).catch(function () {});
+      }
+      if (image.complete && image.naturalWidth) loaded();
+      else image.addEventListener('load', loaded, { once: true });
+    };
+    state.useNext();
+  };
+
   document.addEventListener('tvb:bandwidth', function (e) {
     var video = e.target, bits = e.detail && e.detail.bitsPerSecond;
     if (!video || video.id !== 'vd' || !Number.isFinite(bits) || bits <= 0) return;
@@ -369,6 +433,7 @@
     '.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}' +
     '.ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}' +
     '#pl>.ext-startup-spinner{position:absolute;z-index:2;top:calc(50% - 38px);inset-inline:0;margin-inline:auto;pointer-events:none}' +
+    '.iposter.ext-poster-empty{display:grid;place-items:center;background:#1d2025;color:#aeb3bf;font-size:13px}' +
     '.ext-player-overlays{position:absolute;inset:0 0 auto;pointer-events:none}' +
     '#pl .ext-player-overlays>.ov{position:static}' +
     '#pl .ext-player-overlays>#qb{position:relative;width:fit-content}' +

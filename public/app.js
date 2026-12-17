@@ -59,6 +59,7 @@
     if (n === 0 && o.indexOf('/img?') !== 0) { el.src = '/img?v=' + IMG_V + '&u=' + encodeURIComponent(o); return; }
     if (n <= 1) { setTimeout(function () { var b = el.getAttribute('src') || ''; el.src = b.replace(/&r=\d+/, '') + '&r=' + Date.now(); }, 1200 + Math.random() * 1500); return; }
     el.style.visibility = 'hidden';
+    el.dispatchEvent(new Event('tvb:poster-missing', { bubbles: true }));
   };
   function img(src) { var o = String(src || '').trim(); if (/^\/\//.test(o)) o = 'https:' + o; src = picUrl(o); return src ? '<img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="' + esc(src) + '" onload="this.classList.add(\'ld\')" onerror="__tvbImgErr(this)" data-o="' + esc(/@(Referer|User-Agent|Cookie|Origin)=/i.test(o) ? src : o) + '">' : ''; }
   function vodCard(v, site, siteName) {
@@ -578,9 +579,9 @@
       });
     }
     function renderInfo() {
-      var v = P.vod, pu = picUrl(v.vod_pic || q.pic);
-      if (pu) $('#dbg').style.backgroundImage = 'url("' + pu.replace(/"/g, '%22') + '")';
-      $('#info').innerHTML = (v.vod_pic || q.pic ? '<div class="iposter">' + img(v.vod_pic || q.pic) + '</div>' : '') + '<div class="itxt"><h1>' + esc(v.vod_name) + '</h1><div class="meta">' + esc([v.vod_year, v.vod_area, v.type_name, v.vod_remarks].filter(function (x) { return x && !/^(年份|地区|类型|更新信息)$/.test(x); }).join(' · ')) + ' · 来源：' + esc(siteName(P.site)) + '</div>' +
+      var v = P.vod, primary = v.vod_pic || q.pic;
+      if (!window.tvbDetailPoster && primary) $('#dbg').style.backgroundImage = 'url("' + picUrl(primary).replace(/"/g, '%22') + '")';
+      $('#info').innerHTML = (!window.tvbDetailPoster && primary ? '<div class="iposter">' + img(primary) + '</div>' : '') + '<div class="itxt"><h1>' + esc(v.vod_name) + '</h1><div class="meta">' + esc([v.vod_year, v.vod_area, v.type_name, v.vod_remarks].filter(function (x) { return x && !/^(年份|地区|类型|更新信息)$/.test(x); }).join(' · ')) + ' · 来源：' + esc(siteName(P.site)) + '</div>' +
         (v.vod_actor && v.vod_actor !== '主演' ? '<div class="meta">主演：' + esc(v.vod_actor) + '</div>' : '') +
         '<div class="desc" id="desc">' + esc(decodeEnt(String(v.vod_content || '').replace(/<[^>]+>/g, '')).trim()) + '</div></div>';
       $('#desc').onclick = function () { this.classList.toggle('open'); };
@@ -638,6 +639,7 @@
     function renderSrcs() {
       if (P.destroyed) return;
       var box = $('#srcs'); if (!box) return; var cur = srcCur();
+      if (P.vod && window.tvbDetailPoster) window.tvbDetailPoster($('#info'), P.vod.vod_pic || q.pic, P.srcs, img, P.history, P.repo, normTitle);
       var list = P.srcs.filter(function (c) { return c.s >= 100 || c === cur; }).sort(function (a, b) {
         return (b === cur) - (a === cur) || ((b.ok === true) - (a.ok === true)) || ((a.ok === false) - (b.ok === false)) || ((b.dir || 0) - (a.dir || 0)) || (srcTier(b.q) - srcTier(a.q)) || ((a.ms || 9e9) - (b.ms || 9e9));
       });
@@ -739,7 +741,8 @@
       var media = chosen || P.media;
       if (!media || (!chosen && !video.currentTime)) return;
       var now = Date.now(); if (!force && now - P.saveT < 10000) return; P.saveT = now;
-      var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: media.vod.vod_pic || q.pic, flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: video.playbackRate });
+      var poster = media.site === P.repo + '|' + P.site && media.id === P.id && window.tvbHistoryPoster && window.tvbHistoryPoster($('#info'));
+      var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: poster || '', flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: video.playbackRate });
       if (force && navigator.sendBeacon) { try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { } }
       fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { });
     }

@@ -146,7 +146,7 @@ async function receiveHistory(targets, cfg, force) {
   const repoId = repoFor(cfg), uid = syncUser();
   const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
   const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=excluded.vod_pic,flag=excluded.flag,ep_index=excluded.ep_index,
+    ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=COALESCE(NULLIF(excluded.vod_pic,''),history.vod_pic),flag=excluded.flag,ep_index=excluded.ep_index,
     ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,opening=excluded.opening`);
   const sec = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n / 1000 : 0; }; // C.TIME_UNSET -> 0
   let n = 0;

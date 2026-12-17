@@ -11,7 +11,7 @@ delete process.env.FONGMI_USER;
 (async () => {
   try {
     const { db } = require('../server/db');
-    const { migrate, dedupe, save } = require('../server/ext/history');
+    const { migrate, dedupe, save, register: registerHistory } = require('../server/ext/history');
     migrate();
     const { onSync, receiveHistory, register } = require('../server/ext/fongmi');
     const URL_ = 'http://fork-test.invalid/tv';
@@ -143,6 +143,34 @@ delete process.env.FONGMI_USER;
         console.log('ok unknown config: no network request at sync');
       } finally { peer.close(); }
     }
+    const show = { site: cid + '|s', vod_id: 'poster', vod_name: 'Poster title', vod_pic: '/old.jpg', ep_name: 'e3', position: 32, duration: 120 };
+    save(1, show);
+    const posterRow = () => db.prepare('SELECT * FROM history WHERE user_id=1 AND vod_id=?').get(show.vod_id);
+    const beforePoster = posterRow();
+    let postPoster;
+    registerHistory({ route(method, path, handler, options) {
+      assert.equal(method, 'POST'); assert.equal(path, '/api/history/poster'); assert.equal(options?.public, undefined);
+      postPoster = handler;
+    }, json: (_, body, status = 200) => ({ body, status }), readBody: async req => req.body });
+    const post = (body, uid = 1, contentType = 'application/json') => postPoster({ headers: { 'content-type': contentType }, body }, {}, { id: uid });
+    const repair = { ...show, vod_pic: 'https://fixture.invalid/new.jpg' };
+    assert.equal((await post(repair, 2)).status, 404);
+    assert.equal((await post({ ...repair, vod_name: 'Wrong title' })).status, 404);
+    assert.equal((await post({ ...repair, vod_pic: 'javascript:invalid' })).status, 400);
+    assert.equal((await post(repair, 1, 'text/plain')).status, 415);
+    assert.deepEqual(posterRow(), beforePoster);
+    assert.equal((await post(repair)).status, 200);
+    assert.deepEqual({ ...posterRow() }, { ...beforePoster, vod_pic: repair.vod_pic });
+    save(1, { ...show, vod_pic: '', position: 42 });
+    assert.equal(posterRow().vod_pic, repair.vod_pic);
+    await receiveHistory([{ key: 's@@@poster', vodName: show.vod_name, vodRemarks: 'e4', createTime: Date.now() + 1000 }], cfg, false);
+    assert.equal(posterRow().vod_pic, repair.vod_pic);
+    db.prepare('UPDATE history SET updated=? WHERE user_id=1 AND vod_id=?').run(Date.now() - 1000, show.vod_id);
+    save(1, { ...show, site: cid + '|alternate', vod_id: 'poster-alt', vod_pic: '', position: 55 });
+    assert.equal(posterRow(), undefined);
+    const switched = db.prepare('SELECT vod_pic,position FROM history WHERE user_id=1 AND vod_id=?').get('poster-alt');
+    assert.deepEqual({ ...switched }, { vod_pic: repair.vod_pic, position: 55 });
+    console.log('ok poster repair preserves playback state and survives empty covers on sync and source switch');
     console.log('fork history tx checks passed');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
