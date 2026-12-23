@@ -529,24 +529,45 @@
     var value = String(speed);
     if (!rate.querySelector('option[value="' + value + '"]')) rate.add(new Option(value + 'x', value));
     rate.value = value;
+    syncFullscreenRate();
   };
   document.addEventListener('ratechange', function (e) {
     var video = e.target;
     // Loading a new source can reset playbackRate before metadata is available.
     if (video.id === 'vd' && video.readyState) window.tvbSetRatePicker(video.playbackRate);
+    syncFullscreenRate();
   }, true);
+  function syncFullscreenRate() {
+    var label = $('.ext-fs-rate span'), rate = $('#bRate');
+    if (label && rate) label.textContent = rate.value + 'x';
+  }
+  function stepRate(direction) {
+    var rate = $('#bRate');
+    var speeds = Array.from(rate.options, function (o) { return Number(o.value); }).sort(function (a, b) { return a - b; });
+    var speed = speeds[speeds.indexOf(Number(rate.value)) + direction];
+    if (!speed) return;
+    rate.value = String(speed);
+    rate.dispatchEvent(new Event('change'));
+  }
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement) return;
     var exit = $('.ext-web-fs .ext-web-fs-btn');
     if (exit) { e.preventDefault(); exit.click(); }
   });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'n' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    var next = $('#bNext'), a = document.activeElement;
+    if (next && (a.id === 'bRate' || !/INPUT|TEXTAREA|SELECT/.test(a.tagName))) next.click();
+  });
   function playerActivity(player) {
-    var idle;
-    function hide() { clearTimeout(idle); player.classList.remove('ext-pointer-active', 'ext-cursor-idle'); }
+    var idle, hasCursor = false;
+    function hide() { clearTimeout(idle); hasCursor = false; player.classList.remove('ext-pointer-active', 'ext-cursor-idle'); }
     function show(e) {
-      var hasCursor = e && (e.pointerType === 'mouse' || e.pointerType === 'pen');
+      if (e && e.pointerType) {
+        hasCursor = e.pointerType === 'mouse' || e.pointerType === 'pen';
+        player.classList.remove('ext-cursor-idle');
+      }
       player.classList.add('ext-pointer-active');
-      player.classList.remove('ext-cursor-idle');
       clearTimeout(idle);
       idle = setTimeout(function () {
         player.classList.remove('ext-pointer-active');
@@ -557,6 +578,8 @@
     player.addEventListener('pointermove', show);
     player.addEventListener('pointerdown', show);
     player.addEventListener('pointerleave', hide);
+    player.addEventListener('play', show, true);
+    player.addEventListener('pause', show, true);
     function focus() { player.focus({ preventScroll: true }); hide(); show(); }
     function changed() { if ((document.fullscreenElement || document.webkitFullscreenElement) === player) focus(); else hide(); }
     player.addEventListener('fullscreenchange', changed);
@@ -593,7 +616,18 @@
         focusPlayer();
       };
       fullscreen.after(button);
+      var actions = document.createElement('div');
+      actions.className = 'ext-fs-actions';
+      actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button>';
+      var buttons = actions.querySelectorAll('button');
+      buttons[0].onclick = function () { stepRate(-1); };
+      buttons[1].onclick = function () { stepRate(1); };
+      buttons[2].onclick = function () { $('#bNext').click(); };
+      player.appendChild(actions);
+      syncFullscreenRate();
     }
+    var fsNext = player && $('.ext-next', player);
+    if (fsNext) fsNext.hidden = !ep || !$('#eps .ep[data-i="' + (Number(ep.getAttribute('data-i')) + 1) + '"]');
   }
   new MutationObserver(function () { markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();

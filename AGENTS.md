@@ -24,7 +24,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; player lifecycle, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
+| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 

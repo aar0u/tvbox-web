@@ -298,7 +298,7 @@
     if (e.key === 'Enter' && a.classList && (a.classList.contains('vod') || a.classList.contains('tab') || a.classList.contains('ep'))) { e.preventDefault(); a.click(); return; }
     var d = dirs[e.key]; if (!d) return;
     if (/INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
-    if (parseHash().path === '/detail' && (a === document.body || a.tagName === 'VIDEO')) return; // player keys seek
+    if (parseHash().path === '/detail' && (a === document.body || a.tagName === 'VIDEO' || a.id === 'pl')) return; // player keys seek
     var els = [].filter.call(document.querySelectorAll('.vod,#topCats a,#navLinks a,.tab,.ep,#searchInput,.pbtns button,.more'), function (x) { return x.offsetParent !== null; });
     if (!els.length) return;
     if (a === document.body || els.indexOf(a) < 0) { e.preventDefault(); (document.querySelector('#app .vod,#app .tab') || els[0]).focus(); return; }
@@ -563,10 +563,13 @@
     })();
     document.addEventListener('keydown', onKey, true);
     function onKey(e) {
-      if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var a = document.activeElement, full = document.fullscreenElement || document.webkitFullscreenElement || pl.closest('.ext-web-fs');
+      if (/INPUT|TEXTAREA/.test(a.tagName)) return;
+      if (a.tagName === 'SELECT' && !(full && e.key === ' ') && !(a.id === 'bRate' && e.key === 'f')) return;
       if (e.key === 'ArrowRight') { video.currentTime += 10; } else if (e.key === 'ArrowLeft') { video.currentTime -= 10; }
-      else if (e.key === ' ' && document.activeElement.tagName !== 'BUTTON') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { if (video.paused) video.play().catch(function () { }); else video.pause(); } }
-      else if (e.key === 'f') fullscreen();
+      else if (e.key === ' ' && (full || a.tagName !== 'BUTTON')) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { if (video.paused) video.play().catch(function () { }); else video.pause(); } }
+      else if (e.key === 'f' && !e.repeat) fullscreen();
     }
 
     function fullscreen() {
