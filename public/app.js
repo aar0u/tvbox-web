@@ -611,8 +611,8 @@
       if (provisional !== undefined) setRes(provisional, true);
       if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
       $('#qbNet').title = src.mode === 'local' ? '播放器先请求 TVBox Web，由服务端提供或代理媒体。清单和分片都走服务端时，视频流量全经服务端；清单里的外部直链仍可由播放器直接下载' : src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
-      b.classList.remove('hidden', 'ext-badge-idle');
-      clearTimeout(qbT); qbT = setTimeout(function () { b.classList.add('ext-badge-idle'); }, 6000);
+      b.classList.remove('hidden'); pl.classList.add('ext-new-source');
+      clearTimeout(qbT); qbT = setTimeout(function () { pl.classList.remove('ext-new-source'); }, 6000);
     }
     function setRes(q, guess) {
       var e = $('#qbRes'); if (!e) return;

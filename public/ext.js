@@ -401,7 +401,7 @@
         if (s.seek) s.seek.active = false;
         s.position = v.currentTime;
       }
-      if (event === 'emptied' || event === 'timeupdate' || event === 'seeked') syncFullscreenClock();
+      if (event === 'emptied' || event === 'timeupdate' || event === 'seeked') syncPlayerTime();
       if (event !== 'tvb:play-failure') return;
       var seek = s.seek, d = e.detail, why = d.why;
       var reason = playReasons[why] || (why.indexOf('HLS ') === 0 ? 'hls' : why.indexOf('FLV ') === 0 ? 'flv' : 'media-error');
@@ -457,19 +457,22 @@
     var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
   }
-  function syncFullscreenClock() {
-    var clock = $('.ext-fs-clock');
-    if (!clock) return;
+  function syncPlayerTime() {
+    var label = $('.ext-player-time');
+    if (!label) return;
     var now = new Date();
-    var time = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    var v = $('#vd'), prog = v && Number.isFinite(v.duration) && v.duration > 0 ? fmtClockTime(v.currentTime) + ' / ' + fmtClockTime(v.duration) + ' · ' : '';
-    var text = prog + time;
-    if (clock.textContent !== text) clock.textContent = text;
+    var text = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var v = $('#vd');
+    if (v && Number.isFinite(v.duration) && v.duration > 0) {
+      var left = (v.duration - v.currentTime) / (v.playbackRate || 1);
+      text = fmtClockTime(v.currentTime) + ' / ' + fmtClockTime(v.duration) + ' (−' + fmtClockTime(left) + ') · ' + text;
+    }
+    if (label.textContent !== text) label.textContent = text;
   }
-  if (headerClock) new MutationObserver(syncFullscreenClock).observe(headerClock, { childList: true });
+  if (headerClock) new MutationObserver(syncPlayerTime).observe(headerClock, { childList: true });
   document.addEventListener('loadedmetadata', function (e) {
     if (e.target.id !== 'vd') return;
-    syncFullscreenClock();
+    syncPlayerTime();
     var rate = $('#bRate');
     if (rate) try { e.target.playbackRate = Number(rate.value); } catch (_) { rate.value = String(e.target.playbackRate); }
   }, true);
@@ -536,6 +539,7 @@
     // Loading a new source can reset playbackRate before metadata is available.
     if (video.id === 'vd' && video.readyState) window.tvbSetRatePicker(video.playbackRate);
     syncFullscreenRate();
+    syncPlayerTime();
   }, true);
   function syncFullscreenRate() {
     var label = $('.ext-fs-rate span'), rate = $('#bRate');
@@ -580,8 +584,13 @@
     player.addEventListener('pointerleave', hide);
     player.addEventListener('play', show, true);
     player.addEventListener('pause', show, true);
+    player.addEventListener('ratechange', show, true);
     function focus() { player.focus({ preventScroll: true }); hide(); show(); }
-    function changed() { if ((document.fullscreenElement || document.webkitFullscreenElement) === player) focus(); else hide(); }
+    function changed() {
+      var native = (document.fullscreenElement || document.webkitFullscreenElement) === player;
+      player.classList.toggle('ext-fs', native || player.parentElement.classList.contains('ext-web-fs'));
+      if (native) focus(); else hide();
+    }
     player.addEventListener('fullscreenchange', changed);
     player.addEventListener('webkitfullscreenchange', changed);
     return focus;
@@ -591,7 +600,10 @@
     var title = name ? name.textContent.trim() : '';
     var episode = ep ? ep.textContent.trim() : '';
     if (/^\d+$/.test(episode)) episode = '第' + episode.padStart(2, '0') + '集';
-    if (title && episode && episode !== title) title += ' ' + episode;
+    if (episode === title) episode = '';
+    var titleBar = $('#pl .ov');
+    if (titleBar) titleBar.dataset.extEpisode = episode;
+    if (title && episode) title += ' ' + episode;
     if (document.title !== (title || defaultTitle)) document.title = title || defaultTitle;
 
     var rate = $('#bRate');
@@ -599,11 +611,11 @@
       rate.add(new Option('1.75x', '1.75'), rate.querySelector('option[value="2"]'));
     }
     var player = $('#pl'), fullscreen = $('#bFs');
-    if (player && !$('.ext-fs-clock', player)) {
-      var clock = document.createElement('span');
-      clock.className = 'ext-fs-clock'; clock.setAttribute('aria-hidden', 'true');
-      player.appendChild(clock);
-      syncFullscreenClock();
+    if (player && !$('.ext-player-time', player)) {
+      var time = document.createElement('span');
+      time.className = 'ext-player-time'; time.setAttribute('aria-hidden', 'true');
+      player.appendChild(time);
+      syncPlayerTime();
     }
     if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
       player.tabIndex = -1;
@@ -612,6 +624,7 @@
       button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
       button.onclick = function () {
         var active = player.parentElement.classList.toggle('ext-web-fs');
+        player.classList.toggle('ext-fs', active);
         button.textContent = active ? '退出网页全屏' : '网页全屏';
         focusPlayer();
       };
