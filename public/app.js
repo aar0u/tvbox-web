@@ -668,13 +668,14 @@
       var t = e.target.closest('.src'); if (!t) return; var c = P.srcs[+t.getAttribute('data-i')]; if (!c) return;
       // a manual pick tries direct again (forgets this source's 20-min relay fallback); clicking the playing relayed row retries it direct
       var wasRelay = proxyMap()[c.site]; proxyClear(c.site);
-      if (c === srcCur()) { if (wasRelay && c.dir !== 2) { toast('重新尝试直连…'); playCurrent(video.currentTime > 5 ? video.currentTime : 0, '重试直连'); } return; }
+      if (c === srcCur()) { if (wasRelay && c.dir !== 2) { toast('重新尝试直连…'); playCurrent(playPos(), '重试直连'); } return; }
       $('#srcClose').onclick();
-      var pos = video.currentTime, epName = curEpName(), epIdx = P.ei; msg('切换到「' + c.siteName + '」…');
+      var pos = playPos(), epName = curEpName(), epIdx = P.ei; msg('切换到「' + c.siteName + '」…');
       (c.d ? Promise.resolve(c.d) : loadDetail(c.site, c.v.vod_id)).then(function (d) {
         if (P.destroyed) return;
         var found = window.tvbFindEpisode ? window.tvbFindEpisode(d.lines, epName) : null;
         c.d = d; P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines; P.li = found ? found.li : 0; P.ei = found ? found.ei : epMatch(d.lines[0].eps, epName, epIdx);
+        if (!found) destroyEngine(); // a different episode: the old position must not carry over
         renderInfo(); renderLines(); favState(); playCurrent(found ? pos : 0, '手动换源');
       }).catch(function (er) { if (P.destroyed) return; c.ok = false; renderSrcs(); toast('该来源打开失败：' + er.message); msg(''); });
     };
@@ -726,7 +727,7 @@
       if (reversed) eps.reverse();
       $('#eps').innerHTML = eps.join('');
     }
-    $('#lines').onclick = function (e) { var t = e.target.closest('.tab'); if (!t) return; var li = Number(t.getAttribute('data-i')), ep = resumeEpisode(P.lines[li], curEpName()); if (ep < 0) { renderLines(li); return; } P.li = li; P.ei = ep; renderLines(); playCurrent(video.currentTime, '手动切换线路'); };
+    $('#lines').onclick = function (e) { var t = e.target.closest('.tab'); if (!t) return; var li = Number(t.getAttribute('data-i')), ep = resumeEpisode(P.lines[li], curEpName()); if (ep < 0) { renderLines(li); return; } P.li = li; P.ei = ep; renderLines(); playCurrent(playPos(), '手动切换线路'); };
     $('#eps').onclick = function (e) { var t = e.target.closest('.ep'); if (t) selectEpisode(Number(t.getAttribute('data-i')), pickLine); };
     $('#rev').onclick = function () { reversed = !reversed; renderEps(); };
     $('#bPrev').onclick = function () { if (P.ei > 0) selectEpisode(P.ei - 1); };
@@ -891,9 +892,11 @@
     function proxySet(site) { try { var m = proxyMap(); m[site] = Date.now(); localStorage.setItem('tvb_proxy2', JSON.stringify(m)); } catch (e) { } }
     function proxyClear(site) { try { var m = proxyMap(); if (m[site]) { delete m[site]; localStorage.setItem('tvb_proxy2', JSON.stringify(m)); } } catch (e) { } }
     function preferProxy(site) { return !!proxyMap()[site]; }
+    // currentTime is 0 until the media loads, so use the pending start position until then
+    function playPos() { return video.readyState ? video.currentTime : P.resumeAt; }
     function playCurrent(startAt, reason, forceProxy, original) {
       var line = P.lines[P.li], ep = line.eps[P.ei];
-      P.switching = false;
+      P.switching = false; P.resumeAt = startAt || 0;
       var token = ++P.playToken;
       msg('解析中…', true); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
@@ -913,6 +916,7 @@
     function onFail(why, pos) {
       if (P.switching || P.destroyed) return;
       if (pos === undefined) pos = video.currentTime || P.resumeAt;
+      P.resumeAt = pos;
       var curKey = P.site + '|' + P.id + '|' + P.lines[P.li].flag;
       P.tried[curKey] = 'bad';
       destroyEngine();

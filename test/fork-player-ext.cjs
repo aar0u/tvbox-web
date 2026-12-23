@@ -412,6 +412,32 @@ test('a line without a match opens for manual selection, then stops the old epis
   assert.deepEqual(events, [['stop'], ['save', '正片'], ['play', 1, 0, 0]]);
 });
 
+test('switching lines before the media loads keeps the resume position', () => {
+  const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
+  const slice = (from, to) => app.slice(app.indexOf(from), app.indexOf(to));
+  const eps = [{ name: '03' }, { name: '04' }];
+  const P = { site: 's', id: '9', li: 0, ei: 0, tried: {}, playToken: 0, resumeAt: 0, lines: [{ flag: 'A', eps }, { flag: 'B', eps }] };
+  const { window, nodes } = playerPage(), video = { readyState: 0, currentTime: 0 };
+  const playCurrent = runInNewContext(slice('    var pickLine;', '    // ---- favorites ----') +
+    slice('    function playPos(', '    // ---- automatic failover') + '\nplayCurrent', {
+    P, video, $: s => nodes[s] ??= {}, esc: s => s, lineChip: () => '', renderSrcs() {}, reversed: false,
+    resumeEpisode: (line, name) => window.tvbResumeEpisode(line.eps, name),
+    destroyEngine() {}, saveHistory() {}, msg() {}, siteName: s => s, playQs: () => '', api: () => new Promise(() => {})
+  });
+  const pickLine = i => nodes['#lines'].onclick({ target: { closest: () => ({ getAttribute: () => String(i) }) } });
+  playCurrent(1560);
+  pickLine(1);
+  pickLine(0);
+  assert.equal(P.resumeAt, 1560, 'pending position survives repeated switches');
+  Object.assign(video, { readyState: 4, currentTime: 1600 });
+  pickLine(1);
+  assert.equal(P.resumeAt, 1600, 'loaded media uses its real position');
+  Object.assign(video, { readyState: 0, currentTime: 0 });
+  nodes['#bNext'].onclick();
+  pickLine(0);
+  assert.equal(P.resumeAt, 0, 'a new episode starts from the beginning');
+});
+
 test('history resumes the saved source and speed before searching, and keeps progress if detail fails', async () => {
   const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
   const slice = (from, to) => app.slice(app.indexOf(from), app.indexOf(to));
@@ -464,7 +490,7 @@ test('a manual source result cannot render after leaving the detail page', async
   let resolve, reject;
   const updates = [];
   const click = runInNewContext(handler + "\n$('#srcs').onclick", {
-    P, $: s => nodes[s], video: {}, curEpName() {}, proxyMap: () => ({}), proxyClear() {}, srcCur() {},
+    P, $: s => nodes[s], playPos: () => 0, curEpName() {}, proxyMap: () => ({}), proxyClear() {}, srcCur() {},
     loadDetail: () => new Promise((yes, no) => { resolve = yes; reject = no; }),
     msg: text => updates.push(text), toast: text => updates.push(text), renderSrcs: () => updates.push('sources')
   });

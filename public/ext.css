@@ -42,17 +42,19 @@ html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
 .iposter.ext-poster-empty,.iposter:has(>img.ext-img-failed)::after{display:grid;place-items:center;background:#1d2025;color:#aeb3bf;font-size:13px}
 .iposter:has(>img.ext-img-failed)::after{content:"暂无封面";position:absolute;inset:0;pointer-events:none}
 
-/* Player header: title and source line on the left, time on the right. */
-.ext-player-overlays{position:absolute;inset:0 0 auto;isolation:isolate;padding:12px 12px 0;pointer-events:none}
-#pl .ext-player-overlays>.ov{position:static;justify-content:flex-start;gap:.5em;padding:0 20em 0 0;background:none;opacity:1;font-size:var(--ext-text);line-height:1.5;font-weight:600;white-space:nowrap;text-shadow:0 1px 3px #000}
-#pl .ov::before{content:"";position:absolute;z-index:-1;inset:0 0 -24px;background:linear-gradient(rgba(0,0,0,.65),transparent)}
+/* Player header: title and source line on the left, time on the right.
+   The outline uses shadows because older Chrome paints -webkit-text-stroke over the glyphs. */
+.ext-player-overlays,.ext-player-time{text-shadow:1px 0 rgba(0,0,0,.7),-1px 0 rgba(0,0,0,.7),0 1px rgba(0,0,0,.7),0 -1px rgba(0,0,0,.7),0 0 2px rgba(0,0,0,.7),0 1px 4px rgba(0,0,0,.6)}
+.ext-player-overlays{position:absolute;inset:0 0 auto;padding:12px 12px 0;pointer-events:none}
+#pl .ext-player-overlays>.ov{position:static;justify-content:flex-start;gap:.5em;padding:0 20em 0 0;background:none;opacity:1;font-size:var(--ext-text);line-height:1.5;font-weight:600;white-space:nowrap}
 #pl .ov::after{content:attr(data-ext-episode);flex:none;max-width:60%}
 #nowp,#pl .ov::after{min-width:0;overflow:hidden;text-overflow:ellipsis}
-#pl .ext-player-overlays>#qb{position:relative;inset:0;width:fit-content;max-width:100%;margin-top:4px;padding:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:max(12px,calc(var(--ext-text)*.75));text-shadow:0 1px 3px #000}
-#qb :is(#qbSite,#qbNet){max-width:none;font-weight:400;color:rgba(255,255,255,.8)}
+#nowp,#pl .ov::after,#qb :is(#qbSite,#qbNet){margin:0 -2px;padding:0 2px}
+#pl .ext-player-overlays>#qb{position:relative;inset:0;width:fit-content;max-width:100%;margin-top:4px;padding:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:max(12px,calc(var(--ext-text)*.75))}
+#qb :is(#qbSite,#qbNet){max-width:none;font-weight:400;color:#e6e6e6}
 #qbRes{order:-1;flex:none;text-shadow:none}
 body.watching #qb .qb-dot{display:none}
-.ext-player-time{position:absolute;z-index:5;top:12px;right:12px;color:#fff;font-size:var(--ext-text);line-height:1.5;font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000;pointer-events:none;transition:opacity .2s}
+.ext-player-time{position:absolute;z-index:5;top:12px;right:12px;color:#fff;font-size:var(--ext-text);line-height:1.5;font-variant-numeric:tabular-nums;pointer-events:none;transition:opacity .2s}
 #pl.ext-fs>.ext-player-overlays{padding:calc(12px + env(safe-area-inset-top)) 12px 0 calc(12px + env(safe-area-inset-left))}
 #pl.ext-fs>.ext-player-time{top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
 /* On narrow screens the time takes its own line above the title, so the spinner moves below the message. */
@@ -61,7 +63,7 @@ body.watching #qb .qb-dot{display:none}
   #pl>.ext-startup-spinner{top:calc(50% + 26px)}
 }
 /* Activity or a new source shows the header; otherwise only the time stays, dimmed. */
-#pl:not(.ext-pointer-active,.show,.ext-new-source)>.ext-player-time{opacity:.6}
+#pl:not(.ext-pointer-active,.show,.ext-new-source)>.ext-player-time{opacity:.7}
 #pl:not(.ext-pointer-active,.show,.ext-new-source)>.ext-player-overlays{display:none}
 #pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
 
