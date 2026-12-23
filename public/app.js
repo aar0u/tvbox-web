@@ -610,7 +610,7 @@
       $('#qbSite').textContent = siteName(P.site) + (line.flag && line.flag !== '-' ? ' · ' + line.flag : '');
       if (provisional !== undefined) setRes(provisional, true);
       if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
-      $('#qbNet').title = src.mode === 'local' ? '播放器先请求 TVBox Web，由服务端提供或代理媒体。清单和分片都走服务端时，视频流量全经服务端；清单里的外部直链仍可由播放器直接下载' : src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
+      $('#qbNet').title = src.mode === 'local' ? '地址由片源插件在服务器上生成。播放器先请求 TVBox Web，由服务端提供或代理媒体。清单和分片都走服务端时，视频流量全经服务端；清单里的外部直链仍可由播放器直接下载' : src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
       b.classList.remove('hidden'); pl.classList.add('ext-new-source');
       clearTimeout(qbT); qbT = setTimeout(function () { pl.classList.remove('ext-new-source'); }, 6000);
     }
@@ -646,7 +646,7 @@
       return c;
     }
     function dirOf(r) { return r.mode === 'direct' ? 2 : r.mode === 'proxy-m3u8' && !r.sp ? 1 : 0; }
-    function modeName(r) { return r.mode === 'local' ? '服务端线路' : ['中转', '中转索引', '直连'][dirOf(r)]; }
+    function modeName(r) { return r.mode === 'local' ? '插件' : ['中转', '中转索引', '直连'][dirOf(r)]; }
     function srcTier(q) { return !q ? 1 : q >= (DEV.mobile ? 680 : 980) ? 2 : 0; }
     function fmtBw(b) { return b >= 8e6 ? (b / 8e6).toFixed(1) + ' MB/s' : Math.round(b / 8e3) + ' KB/s'; }
     function renderSrcs() {

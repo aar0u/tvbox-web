@@ -120,13 +120,19 @@ async function runParses(cfg, flag, url) {
 
 // ---------- probes ----------
 function originOf(u) { try { return new URL(u).host; } catch { return ''; } }
-async function hasCors(u) {
+async function hasCors(u, headers) {
   const host = originOf(u);
   const c = corsCache.get(host); if (c !== undefined) return c;
   try {
     const r = await rawRequest(u, { Origin: 'http://tvbox.local', Range: 'bytes=0-1' }, 'GET', 5000, true);
     const ok = !!r.headers['access-control-allow-origin'];
     r.res && r.res.destroy();
+    if (r.status >= 400) {
+      // If the origin also refuses the relay's own request, only the browser may still get through.
+      const relayed = await rawRequest(u, Object.assign({ Range: 'bytes=0-1' }, headers), 'GET', 5000, true);
+      relayed.res.destroy();
+      return relayed.status >= 400;
+    }
     return corsCache.set(host, ok, 3600e3);
   } catch { return false; }
 }
@@ -247,9 +253,10 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
     if (type === 'hls') {
       if (pr.url !== url) url = pr.url;
       const rx = res ? { res } : {};
-      // only mixed content stands in the way: index via NAS, segments upgraded to https direct if the CDN supports it
-      if (!force && !hasHdr && mixed) return Object.assign({ url: proxyM3u8(url, headers, false, true), type, mode: 'proxy-m3u8', origin: url, sp: false, up: true }, rx);
-      return Object.assign({ url: proxyM3u8(url, headers, hasHdr || mixed || force), type, mode: 'proxy-m3u8', origin: url, sp: !!(hasHdr || mixed || force) }, rx);
+      // Many sources declare a User-Agent that their CDN never checks, so it alone does not force segments through the relay.
+      const sp = force || Object.keys(headers).some(k => /^(referer|cookie|origin|authorization|x-)/i.test(k));
+      // https page + http segments: upgraded to https direct if the CDN supports it
+      return Object.assign({ url: proxyM3u8(url, headers, sp, client.https), type, mode: 'proxy-m3u8', origin: url, sp }, rx);
     }
   }
   if (type === 'flv') {
@@ -327,7 +334,7 @@ async function handleProxy(req, res, kind, tok, filter) {
           // https page + http segments: let the browser fetch them over https straight from the CDN when the CDN allows it
           if (up && /^http:/i.test(su)) { su = su.replace(/^http:/i, 'https:'); }
           else up = false;
-          segProxy = !(await hasCors(su));
+          segProxy = !(await hasCors(su, headers));
         }
       }
       const out = rewriteM3u8(playlist, r.url, headers, segProxy, up && !segProxy, localSegments);
