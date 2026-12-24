@@ -552,8 +552,9 @@
         var x = e.changedTouches[0].clientX;
         if (moving && video.duration) { video.currentTime = Math.max(0, Math.min(video.duration, st + (x - sx) / pl.clientWidth * 120)); msg(''); moving = false; return; }
         var now = Date.now(), r = pl.getBoundingClientRect();
-        if (now - lastTap < 300 && e.changedTouches[0].clientY < r.bottom - 50) {
+        if (e.target === video && now - lastTap < 300 && e.changedTouches[0].clientY < r.bottom - 50) {
           var rel = (x - r.left) / r.width;
+          if ((rel < 0.35 || rel > 0.65) && e.cancelable) e.preventDefault(); // Chrome's own controls also seek 10s on double tap
           if (rel < 0.35) { video.currentTime = Math.max(0, video.currentTime - 10); toast('« 10秒', 800); }
           else if (rel > 0.65) { video.currentTime = video.currentTime + 10; toast('10秒 »', 800); }
         }
