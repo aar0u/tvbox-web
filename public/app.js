@@ -542,7 +542,7 @@
     // touch gestures: double-tap sides to seek, horizontal swipe to seek
     (function gestures() {
       var lastTap = 0, sx = 0, sy = 0, st = 0, moving = false;
-      pl.addEventListener('touchstart', function (e) { if (e.touches.length !== 1) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = video.currentTime; moving = false; pl.classList.add('show'); }, { passive: true });
+      pl.addEventListener('touchstart', function (e) { if (e.touches.length !== 1) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = video.currentTime; moving = false; }, { passive: true });
       pl.addEventListener('touchmove', function (e) {
         var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
         if (!moving && Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 2 && e.touches[0].clientY < pl.getBoundingClientRect().bottom - 50) moving = true;
@@ -558,7 +558,6 @@
           else if (rel > 0.65) { video.currentTime = video.currentTime + 10; toast('10秒 »', 800); }
         }
         lastTap = now;
-        setTimeout(function () { pl.classList.remove('show'); }, 2500);
       });
     })();
     document.addEventListener('keydown', onKey, true);
@@ -604,15 +603,13 @@
     function lineChip(flag) { var q = resGet(P.site, flag, true); return q ? ' <em class="lr ' + resCls(q) + '">' + resLabel(q) + '</em>' : ''; }
     function updLineChips() { [].forEach.call($('#lines').children, function (t) { var l = P.lines[+t.getAttribute('data-i')]; if (!l) return; var e = t.querySelector('.lr'); if (e) e.remove(); t.insertAdjacentHTML('beforeend', lineChip(l.flag)); }); }
     // quality badge on the player: source · resolution · network
-    var qbT = null;
     function qbShow(src, provisional) {
       var line = P.lines[P.li] || {}, b = $('#qb'); if (!b) return;
       $('#qbSite').textContent = siteName(P.site) + (line.flag && line.flag !== '-' ? ' · ' + line.flag : '');
       if (provisional !== undefined) setRes(provisional, true);
       if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
       $('#qbNet').title = src.mode === 'local' ? '地址由片源插件在服务器上生成。播放器先请求 TVBox Web，由服务端提供或代理媒体。清单和分片都走服务端时，视频流量全经服务端；清单里的外部直链仍可由播放器直接下载' : src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
-      b.classList.remove('hidden'); pl.classList.add('ext-new-source');
-      clearTimeout(qbT); qbT = setTimeout(function () { pl.classList.remove('ext-new-source'); }, 6000);
+      b.classList.remove('hidden');
     }
     function setRes(q, guess) {
       var e = $('#qbRes'); if (!e) return;

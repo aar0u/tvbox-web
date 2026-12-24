@@ -564,7 +564,7 @@
     if (next && (a.id === 'bRate' || !/INPUT|TEXTAREA|SELECT/.test(a.tagName))) next.click();
   });
   function playerActivity(player) {
-    var idle, hasCursor = false;
+    var idle, hasCursor = false, touching = false;
     function hide() { clearTimeout(idle); hasCursor = false; player.classList.remove('ext-pointer-active', 'ext-cursor-idle'); }
     function show(e) {
       if (e && e.pointerType) {
@@ -573,7 +573,7 @@
       }
       player.classList.add('ext-pointer-active');
       clearTimeout(idle);
-      idle = setTimeout(function () {
+      if (!touching) idle = setTimeout(function () {
         player.classList.remove('ext-pointer-active');
         if (hasCursor) player.classList.add('ext-cursor-idle');
       }, 2500);
@@ -581,14 +581,21 @@
     player.addEventListener('pointerenter', show);
     player.addEventListener('pointermove', show);
     player.addEventListener('pointerdown', show);
-    player.addEventListener('pointerleave', hide);
+    // Touch pointers also "leave" on every finger lift; let the idle timer hide the controls then.
+    player.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
+    function touch(e) { touching = e.touches.length > 0; show(); }
+    player.addEventListener('touchstart', touch, { passive: true });
+    player.addEventListener('touchend', touch);
+    player.addEventListener('touchcancel', touch);
     player.addEventListener('play', show, true);
     player.addEventListener('pause', show, true);
     player.addEventListener('ratechange', show, true);
     function focus() { player.focus({ preventScroll: true }); hide(); show(); }
     function changed() {
-      var native = (document.fullscreenElement || document.webkitFullscreenElement) === player;
-      player.classList.toggle('ext-fs', native || player.parentElement.classList.contains('ext-web-fs'));
+      var element = document.fullscreenElement || document.webkitFullscreenElement, native = element === player;
+      // Native fullscreen replaces web fullscreen, so every way out returns to the normal page.
+      if (element) player.parentElement.classList.remove('ext-web-fs');
+      player.classList.toggle('ext-fs', native);
       if (native) focus(); else hide();
     }
     player.addEventListener('fullscreenchange', changed);
@@ -625,18 +632,28 @@
       button.onclick = function () {
         var active = player.parentElement.classList.toggle('ext-web-fs');
         player.classList.toggle('ext-fs', active);
-        button.textContent = active ? '退出网页全屏' : '网页全屏';
         focusPlayer();
       };
       fullscreen.after(button);
       var actions = document.createElement('div');
       actions.className = 'ext-fs-actions';
-      actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button>';
+      actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button><button type="button">退出全屏</button>';
       var buttons = actions.querySelectorAll('button');
       buttons[0].onclick = function () { stepRate(-1); };
       buttons[1].onclick = function () { stepRate(1); };
       buttons[2].onclick = function () { $('#bNext').click(); };
+      buttons[3].onclick = function () { (player.parentElement.classList.contains('ext-web-fs') ? button : fullscreen).click(); };
+      // The tap that reveals the buttons starts on the video but can end as a click on a button.
+      var pressed;
+      player.addEventListener('pointerdown', function (e) { pressed = e; }, true);
+      actions.addEventListener('click', function (e) { if (e.detail && !actions.contains(pressed.target)) e.stopPropagation(); }, true);
       player.appendChild(actions);
+      var video = $('#vd');
+      // Native fullscreen shows only the video, without our overlays. Browsers without controlsList keep their own button and double-click.
+      if ('controlsList' in video) {
+        video.setAttribute('controlslist', 'nofullscreen');
+        video.addEventListener('dblclick', function () { if (pressed.pointerType === 'mouse') fullscreen.click(); }); // double tap seeks
+      }
       syncFullscreenRate();
     }
     var fsNext = player && $('.ext-next', player);

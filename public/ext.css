@@ -14,17 +14,17 @@
 html:has(.ext-web-fs){overflow:hidden}
 #app:has(.ext-web-fs){animation:none}
 html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
-#app .detail>.ext-web-fs{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;background:#000}
-.ext-web-fs>#pl{flex:1;min-height:0;height:auto;aspect-ratio:auto;margin:0;padding:0}
+#app .detail>.ext-web-fs{position:fixed;inset:0;z-index:50;background:#000}
+.ext-web-fs>#pl{height:100%;aspect-ratio:auto;margin:0;padding:0}
+.ext-web-fs>:not(#pl){display:none}
 /* Only scripts and clicks focus #pl (tabindex -1), so its focus ring is noise. */
 #pl{--ext-text:clamp(14px,1vw,24px);outline:none}
 #pl.ext-fs{border-radius:0;box-shadow:none;transition:none}
 .ext-web-fs>#pl video{object-fit:contain}
-.ext-web-fs>.pbtns{justify-content:center;margin:0;padding:8px 8px max(8px,env(safe-area-inset-bottom))}
-.ext-web-fs>:not(#pl):not(.pbtns),.ext-web-fs #bSwitch,.ext-web-fs #bFav{display:none}
+#vd[controlslist]::-webkit-media-controls-fullscreen-button{display:none}
 .ext-fs-actions{display:none;position:absolute;z-index:5;right:calc(16px + env(safe-area-inset-right));bottom:calc(88px + env(safe-area-inset-bottom));gap:8px}
-:is(#pl:fullscreen,#pl:-webkit-full-screen).ext-pointer-active>.ext-fs-actions{display:flex}
-.ext-next,.ext-fs-rate{background:rgba(14,15,20,.7);border:1px solid var(--glass-bd);border-radius:999px;box-shadow:var(--hl)}
+#pl.ext-fs>.ext-fs-actions{display:flex}
+.ext-fs-actions>*{background:rgba(14,15,20,.7);border:1px solid var(--glass-bd);border-radius:999px;box-shadow:var(--hl)}
 .ext-fs-rate{display:flex;align-items:center;font-weight:600}
 .ext-fs-rate span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 .ext-fs-rate button{padding:8px 14px;background:none;box-shadow:none}
@@ -62,9 +62,10 @@ body.watching #qb .qb-dot{display:none}
   #pl .ext-player-overlays>.ov{margin-top:1.5em;padding-right:0}
   #pl>.ext-startup-spinner{top:calc(50% + 26px)}
 }
-/* Activity or a new source shows the header; otherwise only the time stays, dimmed. */
-#pl:not(.ext-pointer-active,.show,.ext-new-source)>.ext-player-time{opacity:.7}
-#pl:not(.ext-pointer-active,.show,.ext-new-source)>.ext-player-overlays{display:none}
+/* Activity shows the header and fullscreen buttons; otherwise only the time stays, dimmed. */
+#pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions,.ext-player-time){transition:opacity .9s,visibility 0s .9s}
+#pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions){opacity:0;visibility:hidden}
+#pl:not(.ext-pointer-active)>.ext-player-time{opacity:.7}
 #pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
 
 /* Linux Chrome uses the page colors for its native dropdown. */
