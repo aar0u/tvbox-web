@@ -28,6 +28,9 @@ html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
 .ext-fs-rate{display:flex;align-items:center;font-weight:600}
 .ext-fs-rate span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 .ext-fs-rate button{padding:8px 14px;background:none;box-shadow:none}
+.ext-osd{position:absolute;z-index:5;inset-inline:12px;bottom:min(140px,25%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+#pl.ext-fs>.ext-osd{bottom:calc(140px + env(safe-area-inset-bottom))} /* above .ext-fs-actions */
+.ext-osd>div{max-width:100%;padding:5px 12px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font-size:var(--ext-text);text-align:center}
 .ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}
 .ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}
 
@@ -61,6 +64,7 @@ body.watching #qb .qb-dot{display:none}
 @media(max-width:500px){
   #pl .ext-player-overlays>.ov{margin-top:1.5em;padding-right:0}
   #pl>.ext-startup-spinner{top:calc(50% + 26px)}
+  #pl:not(.ext-fs)>.ext-osd{bottom:12px}
 }
 /* Activity shows the header and fullscreen buttons; otherwise only the time stays, dimmed. */
 #pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions,.ext-player-time){transition:opacity .9s,visibility 0s .9s}

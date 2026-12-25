@@ -651,8 +651,10 @@
       var video = $('#vd');
       // Native fullscreen shows only the video, without our overlays. Browsers without controlsList keep their own button and double-click.
       if ('controlsList' in video) {
-        video.setAttribute('controlslist', 'nofullscreen');
-        video.addEventListener('dblclick', function () { if (pressed.pointerType === 'mouse') fullscreen.click(); }); // double tap seeks
+        video.setAttribute('controlslist', 'nofullscreen'); // also turns off Chrome's own click to pause
+        var mouse = function (action) { return function () { if (pressed && pressed.pointerType === 'mouse') action(); }; }; // taps show the controls, double taps seek
+        video.addEventListener('click', mouse(function () { if (video.paused) video.play().catch(function () { }); else video.pause(); }));
+        video.addEventListener('dblclick', mouse(function () { fullscreen.click(); }));
       }
       syncFullscreenRate();
     }
