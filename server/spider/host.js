@@ -22,7 +22,7 @@ async function doFetch(p) {
   try {
     if (p.cache) { const c = srcCache.get(p.url); if (c) return { id: p.id, ...c }; }
     const o = p.opts || {};
-    const r = await httpFetch(p.url, { method: o.method, headers: o.headers, body: o.body, timeout: o.timeout, encoding: o.encoding,
+    const r = await httpFetch(p.url, { method: o.method, headers: o.headers, body: o.body instanceof Uint8Array ? Buffer.from(o.body) : o.body, timeout: o.timeout, encoding: o.encoding, // a worker Buffer arrives as Uint8Array
       raw: !!o.buffer, redirect: !(o.redirect === 0 || o.redirect === false) });
     let content = r.text;
     if (o.buffer == 2) content = r.buf.toString('base64');

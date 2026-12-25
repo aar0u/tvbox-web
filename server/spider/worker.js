@@ -138,7 +138,8 @@ function makeReq(siteHeaders) {
     if (data !== undefined && data !== null && method !== 'GET') {
       const ctKey = Object.keys(headers).find(k => k.toLowerCase() === 'content-type');
       const ct = ctKey ? headers[ctKey] : '';
-      if (typeof data === 'object') {
+      if (Buffer.isBuffer(data)) body = data;
+      else if (typeof data === 'object') {
         if (opt.postType === 'form' || /form/.test(ct)) {
           body = Object.entries(data).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
           if (!ctKey) headers['Content-Type'] = 'application/x-www-form-urlencoded';

@@ -19,8 +19,8 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 
 | Scope | Purpose |
 |---|---|
-| `server/index.js`, `server/play.js` | Register extension routes; first-boot source defaults; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; let the browser fetch segments when a source declares only a User-Agent or the CDN refuses the server; keep local replacement clip URLs; local JAR URL routing. |
-| `server/config.js`, `server/sites.js`, `server/spider/worker.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API and proxy framing. |
+| `server/index.js`, `server/play.js` | Register extension routes; first-boot source defaults; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; let the browser fetch segments when a source declares only a User-Agent or the CDN refuses the server; keep local replacement clip URLs; local JAR URL routing; hand `drm` play results to `server/ext/drm.js`. |
+| `server/config.js`, `server/sites.js`, `server/spider/worker.js`, `server/spider/host.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API, binary request bodies and proxy framing. |
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
@@ -42,6 +42,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 | `node test/fork-history-tx.cjs` | History transaction and merge rules. |
 | `node test/fork-sync.mjs http://127.0.0.1:8686 http://127.0.0.1:9978 <pw>` | FongMi sync over HTTP. |
 | `node test/fork-catvod.cjs` | CatVod JS worker API. |
+| `node test/fork-drm.cjs` | ClearKey MP4 decryption and Range requests (needs ffmpeg). |
 | `node test/fork-player-ext.cjs` | Player extension behavior. |
 | `node test/fork-hls-terminal.cjs` | Exact terminal ad repeats and fail-open cases. |
 | `node test/fork-hls-ocr.cjs` | OCR corroboration and manifest fallback. |
