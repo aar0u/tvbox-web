@@ -22,7 +22,9 @@ export default class T extends Spider {
     return {list: [], pg, local: this.local.get('k'), cached: [c1, c2, this.net.peek('c')], mapped, md5: md5X('a'), proxy: this.proxyUrl({x: '1'})};
   }
   double(x) { return x * 2; }
-  action(a) { if (a === 'refreshBad') this.net.refresh('r', {ttl: 1000}, async () => undefined); return {ok: a}; }
+  async action(a) {
+    if (a.startsWith('post:')) return this.net.req(a.slice(5), {method: 'POST', body: [31, 139, 0, 255]});
+    if (a === 'refreshBad') this.net.refresh('r', {ttl: 1000}, async () => undefined); return {ok: a}; }
   proxy(params) { return [200, 'application/octet-stream', new Uint8Array([1, 2, 255]), {'X-P': params.x}]; }
 }`;
 const OLD = `export function __jsEvalReturn() { return {init() {}, home() { return '{}'; }}; }`;
@@ -61,14 +63,18 @@ function unitChecks() {
     // request shapes the fetch bridge would mis-encode, and sessions (no per-session state here), are refused
     let sent = 0; const r = catvod({ ...ctx, req: () => { sent++; return { code: 200, headers: {}, content: '' }; } }, 'x', '3|x');
     assert.match((await r.net.req('http://x/', { method: 'POST', postType: 'form-data', data: { q: 1 } })).error, /form-data is not supported/);
-    assert.match((await r.net.req('http://x/', { method: 'POST', body: [0, 255] })).error, /binary request bodies are not supported/);
+    assert.match((await r.net.req('http://x/', { method: 'POST', body: [256] })).error, /integers from 0 to 255/);
+    assert.match((await r.net.req('http://x/', { method: 'POST', data: new Uint8Array([1]) })).error, /use body/);
     assert.equal(sent, 0, 'an unsupported body reached the network');
     assert.throws(() => r.net.session(), /net.session is not supported/);
-    console.log('ok cached copies, getters not run by method binding, form-data/byte bodies and sessions refused');
+    console.log('ok cached copies, getters not run by method binding, bad bodies and sessions refused');
   })();
 }
 
-const srv = http.createServer((q, s) => { s.writeHead(200, { 'content-type': 'application/javascript' }); s.end(q.url.startsWith('/old') ? OLD : NEW); });
+const srv = http.createServer(async (q, s) => {
+  if (q.method === 'POST') { const chunks = []; for await (const c of q) chunks.push(c); return s.end(Buffer.concat(chunks).toString('hex')); }
+  s.writeHead(200, { 'content-type': 'application/javascript' }); s.end(q.url.startsWith('/old') ? OLD : NEW);
+});
 
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -95,6 +101,8 @@ const srv = http.createServer((q, s) => { s.writeHead(200, { 'content-type': 'ap
     await new Promise(r => setTimeout(r, 300));
     assert.equal((await call('detail', ['after'])).list[0].vod_id, 'after');
     console.log('ok failing net.refresh leaves the worker serving');
+    assert.equal((await call('action', [`post:${base}/echo`])).content, '1f8b00ff', 'byte body changed between spider and server');
+    console.log('ok byte request body sent as is');
     await unitChecks();
     await assert.rejects(jsHost.call('99|old', { ...site, key: 'old', api: base + '/old.js' }, 'home', [true], 20000), /must default-export a class extending Spider/);
     console.log('ok old cat.js API rejected');

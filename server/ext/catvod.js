@@ -28,12 +28,19 @@ module.exports = function catvod(ctx, siteKey, siteId) {
         for (const [k, v] of Object.entries(options.params)) u.searchParams.append(k, String(v));
         url = u.href;
       }
-      // the fetch bridge sends text or JSON/form-urlencoded objects; refuse what it would silently mis-encode
-      const body = options.data ?? options.body;
+      // as FongMi: a byte array in `body` is sent as is; `data` is encoded by postType
+      const isBuffer = v => ArrayBuffer.isView(v) || Object.prototype.toString.call(v) === '[object ArrayBuffer]';
       if (options.postType === 'form-data') throw new Error('postType form-data is not supported in tvbox-web');
-      if (Array.isArray(body) || ArrayBuffer.isView(body) || Object.prototype.toString.call(body) === '[object ArrayBuffer]') throw new Error('binary request bodies are not supported in tvbox-web');
+      if (isBuffer(options.data)) throw new Error('binary request data is not supported; use body');
+      let sent = options;
+      const raw = options.data == null ? options.body : null;
+      if (Array.isArray(raw) || isBuffer(raw)) {
+        if (Array.isArray(raw) && !raw.every(b => Number.isInteger(b) && b >= 0 && b <= 255)) throw new TypeError('Raw body bytes must be integers from 0 to 255');
+        const bytes = ArrayBuffer.isView(raw) ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength) : Buffer.from(raw);
+        sent = { ...options, data: undefined, body: bytes };
+      }
       const binary = options.buffer === 3;
-      const r = ctx.req(String(url), binary ? { ...options, buffer: 2 } : options);
+      const r = ctx.req(String(url), binary ? { ...sent, buffer: 2 } : sent);
       if (r.error) return { code: '', headers: {}, content: '', error: String(r.error) };
       const content = binary ? Uint8Array.from(Buffer.from(r.content || '', 'base64')).buffer : r.content;
       return { code: r.code, headers: r.headers, content };

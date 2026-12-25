@@ -228,6 +228,7 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
   url = require('./ext/jp').toJp(url);
   if (!/^https?:/.test(url) && !url.startsWith('/')) throw new Error('无效播放地址');
   if (url.startsWith('/')) return { url, type: mediaType(url), mode: 'local' };
+  if (r.drm) return require('./ext/drm').resolve(r.drm, url, headers);
 
   // ---- decide direct vs proxy ----
   let hasHdr = Object.keys(headers).some(k => /^(referer|cookie|origin|authorization|user-agent|x-)/i.test(k));
