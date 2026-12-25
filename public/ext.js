@@ -686,12 +686,14 @@
     fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
       var pw = $('#pwBtn');
       if (!j.user || !j.user.is_admin || !pw || $('.ext-add')) return;
-      [['ext-add', '添加配置', openAdd], ['ext-refresh', '刷新配置', refreshConfig]].forEach(function (d) {
+      // /admin is the default ADMIN_PATH
+      [['ext-add', '添加配置', openAdd], ['ext-refresh', '刷新配置', refreshConfig], ['ext-admin', '管理后台', function () { location.href = '/admin'; }]].forEach(function (d) {
         var item = document.createElement('a');
         item.href = 'javascript:void 0'; item.className = d[0]; item.textContent = d[1];
         pw.parentNode.insertBefore(item, pw);
         item.onclick = function () { $('#menu').classList.add('hidden'); d[2](); };
       });
+      if (j.auth === false) [pw, $('#logoutBtn')].forEach(function (item) { item.classList.add('hidden'); });
     }).catch(function () { });
   }
 
