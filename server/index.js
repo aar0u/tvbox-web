@@ -67,6 +67,9 @@ function cookies(req) {
   return o;
 }
 function currentUser(req) {
+  // fork: AUTH=off trusts whatever guards the host (Cloudflare Access), so other websites must not ride on that trust
+  if (process.env.AUTH === 'off') return ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site']) ? null
+    : db.prepare('SELECT id,username,is_admin FROM users WHERE is_admin=1 ORDER BY id LIMIT 1').get();
   const sid = cookies(req).tvb_sid;
   if (!sid) return null;
   const r = db.prepare('SELECT u.id,u.username,u.is_admin,s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?').get(crypto.createHash('sha256').update(sid).digest('hex'));
@@ -105,7 +108,7 @@ route('POST', '/api/logout', async (req, res) => {
   json(res, { ok: true });
 }, { public: true });
 
-route('GET', '/api/me', async (req, res, u) => json(res, u ? { user: { id: u.id, username: u.username, is_admin: !!u.is_admin } } : { user: null }), { public: true });
+route('GET', '/api/me', async (req, res, u) => json(res, u ? { user: { id: u.id, username: u.username, is_admin: !!u.is_admin }, auth: process.env.AUTH !== 'off' } : { user: null }), { public: true });
 
 route('POST', '/api/password', async (req, res, u) => {
   const { old, password } = await readBody(req);

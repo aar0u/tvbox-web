@@ -95,7 +95,7 @@
   function api(p,o){o=o||{};var init={method:o.method||'GET',credentials:'same-origin',headers:{}};if(o.body!==undefined){init.headers['Content-Type']='application/json';init.body=JSON.stringify(o.body);}
     return fetch(p,init).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok||j.error)throw new Error(j.error||('HTTP '+r.status));return j;});});}
   function A(p){return base+'/api'+p;}
-  function boot(){api('/api/me').then(function(j){ if(j.user&&j.user.is_admin){$('#login').classList.add('hidden');$('#main').classList.remove('hidden');loadAll();} else {$('#login').classList.remove('hidden');$('#main').classList.add('hidden');}});}
+  function boot(){api('/api/me').then(function(j){ if(j.auth===false)['#logout','#uf','#pf'].forEach(function(s){var e=$(s);(e.closest('.box')||e).classList.add('hidden');}); if(j.user&&j.user.is_admin){$('#login').classList.add('hidden');$('#main').classList.remove('hidden');loadAll();} else {$('#login').classList.remove('hidden');$('#main').classList.add('hidden');}});}
   $('#lf').onsubmit=function(e){e.preventDefault();api('/api/login',{method:'POST',body:{username:this.username.value,password:this.password.value}}).then(function(j){if(!j.user.is_admin)throw new Error('该账号不是管理员');boot();}).catch(function(er){$('#lerr').textContent=er.message;});};
   $('#logout').onclick=function(){api('/api/logout',{method:'POST'}).then(boot);};
   function loadAll(){loadConfigs();loadUsers();loadStats();loadRuntime();loadSniffer();loadNet();}
