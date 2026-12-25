@@ -6,7 +6,17 @@
 .pbtns select{padding-block:6px;padding-left:14px;font-size:13px;font-weight:500;color:#fff;background-color:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
 .pbtns select:hover{background-color:var(--glass2)}
 .pbtns select:not(:focus){border-color:var(--glass-bd);box-shadow:var(--hl)}
+.ext-wait{display:flex;align-items:center;justify-content:center;gap:10px}
+#app>.ext-wait{padding-top:30vh;font-size:16px}
+/* Source picker: fixed width so the header does not shift when names load; a light glides back and forth until then. */
+#repoSel{width:130px}
+@media(max-width:760px){#repoSel{width:92px}}
+.pref{position:relative}
+.pref:not(.ext-ready)>#repoSel:empty{background-image:none;pointer-events:none}
+.pref:not(.ext-ready):has(>#repoSel:empty)::after{content:"";position:absolute;inset:0;border-radius:10px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent) 0/35% 100% no-repeat;animation:ext-glide 1.8s ease-in-out infinite alternate}
+@keyframes ext-glide{from{background-position:-12% 0}to{background-position:112% 0}}
 .logo span{display:none}
+#clock:empty::before{content:"00:00";visibility:hidden} /* reserves the width until the time is set */
 /* Keep the category tabs visible when the header is too narrow for the clock. */
 @media(max-width:1027px){#clock{display:none}}
 .hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}

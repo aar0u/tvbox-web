@@ -1135,7 +1135,8 @@
     $('#menuUser').textContent = state.user ? '当前用户：' + state.user.username : '';
     var hp = parseHash().path, fast = hp === '/' || hp === '/home' || hp === '/cat' || hp === '';
     if (fast) route(); // douban home/category don't need the repo list
-    (state.ready = loadRepos().catch(function (e) { toast(e.message); $('#repoSel').innerHTML = '<option value="">加载失败</option>'; })).then(function () { if (!fast) route(); });
+    (state.ready = loadRepos().catch(function (e) { toast(e.message); })).then(function () { if (!fast) route(); });
+    window.tvbConfigWait?.(state.ready, !fast);
   }
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.addEventListener('hashchange', function () {

@@ -42,7 +42,7 @@ function serveFile(req, res, file, extraHeaders) {
     e = { raw, gz: /\.(html|js|css|svg|json)$/.test(ext) ? zlib.gzipSync(raw, { level: 9 }) : null, type: MIME[ext] || 'application/octet-stream', etag: '"' + crypto.createHash('md5').update(raw).digest('hex').slice(0, 16) + '"', mtime: st.mtimeMs };
     staticCache.set(file, e);
   }
-  const h = Object.assign({ 'Content-Type': e.type, ETag: e.etag, 'Cache-Control': 'no-cache' }, extraHeaders || {});
+  const h = Object.assign({ 'Content-Type': e.type, ETag: e.etag, 'Cache-Control': 'private, no-cache' }, extraHeaders || {});
   if (req.headers['if-none-match'] === e.etag) { res.writeHead(304, h); return res.end(); }
   if (e.gz && /gzip/.test(req.headers['accept-encoding'] || '')) { h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; res.writeHead(200, h); return res.end(e.gz); }
   res.writeHead(200, h); res.end(e.raw);

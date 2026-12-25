@@ -220,6 +220,16 @@
 
   bindSyncRepo($('#repoSel'));
 
+  // Startup waits for the source config: say so in the empty page, or as a toast when the page already has content.
+  window.tvbConfigWait = function (ready, inPage) {
+    var box = document.createElement('div'), start = Date.now();
+    box.className = 'ext-wait'; box.setAttribute('role', 'status');
+    box.innerHTML = '<span class="spin"></span>正在加载源配置…<span class="muted" aria-hidden="true"></span>';
+    var show = setTimeout(function () { $(inPage ? '#app' : '#toast').appendChild(box); }, 300); // no flash when cached
+    var tick = setInterval(function () { box.lastChild.textContent = Math.round((Date.now() - start) / 1000) + ' 秒'; }, 1000);
+    ready.then(function () { clearTimeout(show); clearInterval(tick); box.remove(); $('.pref').classList.add('ext-ready'); });
+  };
+
   window.tvbPlayerLoading = function (player, loading) {
     var spinner = player.querySelector('.ext-startup-spinner');
     if (loading && !spinner) {
@@ -460,8 +470,7 @@
   function syncPlayerTime() {
     var label = $('.ext-player-time');
     if (!label) return;
-    var now = new Date();
-    var text = (headerClock && headerClock.textContent) || String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    var text = wallTime();
     var v = $('#vd');
     if (v && Number.isFinite(v.duration) && v.duration > 0) {
       var left = (v.duration - v.currentTime) / (v.playbackRate || 1);
@@ -469,7 +478,14 @@
     }
     if (label.textContent !== text) label.textContent = text;
   }
-  if (headerClock) new MutationObserver(syncPlayerTime).observe(headerClock, { childList: true });
+  function wallTime() {
+    var now = new Date();
+    return String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+  }
+  if (headerClock) {
+    headerClock.textContent = wallTime(); // app.js first fills it after 10s
+    new MutationObserver(syncPlayerTime).observe(headerClock, { childList: true });
+  }
   document.addEventListener('loadedmetadata', function (e) {
     if (e.target.id !== 'vd') return;
     syncPlayerTime();
