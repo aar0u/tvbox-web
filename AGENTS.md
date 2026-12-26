@@ -65,7 +65,7 @@ The config in use is not always the one in the top-right dropdown:
 |---|---|
 | `node test/smoke.js http://127.0.0.1:8686 admin <pw> <repo>` | Upstream smoke flow. |
 | `node test/fork-history-tx.cjs` | History transaction and merge rules. |
-| `node test/fork-sync.mjs http://127.0.0.1:8686 http://127.0.0.1:9978 <pw>` | FongMi sync over HTTP. |
+| `node test/fork-sync.mjs http://127.0.0.1:8686 http://127.0.0.1:9978` | FongMi sync over HTTP. Needs a server with `AUTH=off`. |
 | `node test/fork-catvod.cjs` | CatVod JS worker API. |
 | `node test/fork-drm.cjs` | ClearKey MP4 decryption and Range requests (needs ffmpeg). |
 | `node test/fork-player-ext.cjs` | Player extension behavior. |
@@ -73,6 +73,6 @@ The config in use is not always the one in the top-right dropdown:
 | `node test/fork-hls-ocr.cjs` | OCR corroboration and manifest fallback. |
 | `node test/fork-hls-relay.cjs` | Whether the browser or the relay downloads HLS segments. |
 | `node test/fork-player-seek.cjs` | Seek buffering and failover guards. |
-| `node test/fork-ui.cjs http://127.0.0.1:8686 <pw> [cdp url]` | Browser config, browse, and line-picker flow. |
+| `node test/fork-ui.cjs http://127.0.0.1:8686 [cdp url]` | Browser config, browse, and line-picker flow. Needs a server with `AUTH=off` and `npm ci` in `sniffer/`. |
 
 `public/` edits need a browser reload. `server/` edits need a restart. Docker builds the runtime itself.
