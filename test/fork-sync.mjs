@@ -1,17 +1,14 @@
-// node test/fork-sync.mjs <web base> <fongmi base> <admin password> [config url]: FongMi sync over HTTP; see AGENTS.md.
+// node test/fork-sync.mjs <web base> <fongmi base> [config url]: FongMi sync over HTTP, against a server with AUTH=off; see AGENTS.md.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
 
-const [WEB, FM, PW, CFG_URL = 'http://www.饭太硬.net/tv'] = process.argv.slice(2);
-const USER = process.env.ADMIN_USER || 'admin';
+const [WEB, FM, CFG_URL = 'http://www.饭太硬.net/tv'] = process.argv.slice(2);
 const RELAY_HOST = process.env.RELAY_HOST || Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
 const CFG = JSON.stringify({ id: 7, type: 0, url: CFG_URL });
 const KEY = 'fork_test_site@@@/vod/fork-test.html@@@7';
-let cookie = '';
 async function api(p, opt = {}) {
-  const r = await fetch(WEB + p, { method: opt.method || 'GET', headers: { 'Content-Type': 'application/json', cookie }, body: opt.body && JSON.stringify(opt.body) });
-  const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+  const r = await fetch(WEB + p, { method: opt.method || 'GET', headers: { 'Content-Type': 'application/json' }, body: opt.body && JSON.stringify(opt.body) });
   return r.json();
 }
 const sync = (q, o) => fetch(`${FM}/action?do=sync&type=history&${q}`, { method: 'POST', body: new URLSearchParams(o) }).then(async (r) => [r.status, await r.text()]);
@@ -22,10 +19,8 @@ const relay = (reply) => new Promise((done) => {
 });
 const peer = (s) => JSON.stringify({ ip: `http://${RELAY_HOST}:${s.address().port}` });
 
-// 9978 needs no login: check ours works before writing anything we could not read back
-const login = await api('/api/login', { method: 'POST', body: { username: USER, password: PW } });
-assert.ok(login.user || login.ok, 'login failed: ' + JSON.stringify(login));
-assert.ok(Array.isArray((await api('/api/history')).list), 'cannot read history after login');
+// check the history is readable before writing anything we could not read back
+assert.ok(Array.isArray((await api('/api/history')).list), 'cannot read history: the server must run with AUTH=off');
 try {
   const dev = JSON.parse(await (await fetch(FM + '/device')).text());
   assert.equal(dev.type, 1); assert.match(dev.ip, /^http:\/\//);
@@ -40,7 +35,7 @@ try {
   const target = { key: KEY, vodName: 'fork 同步测试', vodPic: '', vodFlag: '线路A', vodRemarks: '第03集', episodeUrl: 'u3', createTime: now, position: 754000, duration: 1440000, opening: -9223372036854775807 };
   assert.deepEqual(await sync('mode=1', { config: CFG, targets: JSON.stringify([null, target]) }), [200, 'OK']);
   let h = await row();
-  assert.ok(h, `received row missing: is FONGMI_USER on the server a user other than ${USER}? (the test row then sits in that user's history)`);
+  assert.ok(h, `received row missing: is FONGMI_USER on the server a user other than the first admin? (the test row then sits in that user's history)`);
   assert.match(h.site, /\|fork_test_site$/); assert.equal(h.position, 754); assert.equal(h.duration, 1440); assert.equal(h.ep_name, '第03集'); assert.equal(h.flag, '线路A');
   console.log('ok receive (ms -> s, null entries skipped)');
 

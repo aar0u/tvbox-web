@@ -1,9 +1,8 @@
-// node test/fork-ui.cjs <web base> <admin password> [cdp url]: public/ext.js in a real browser; see AGENTS.md.
+// node test/fork-ui.cjs <web base> [cdp url]: public/ext.js in a real browser, against a server with AUTH=off; see AGENTS.md.
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { chromium } = require(path.join(__dirname, '..', 'sniffer', 'node_modules', 'playwright-core'));
-const [WEB, PW, CDP] = process.argv.slice(2);
-const USER = process.env.ADMIN_USER || 'admin';
+const [WEB, CDP] = process.argv.slice(2);
 const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
 
 (async () => {
@@ -17,13 +16,10 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
   const go = (h) => page.goto(WEB + '/' + h, { waitUntil: 'domcontentloaded' });
   let addedConfig = null, added = null;
   try {
-    // login through the dialog, without a reload: the 添加配置 menu item must still appear
     await go('');
-    await page.waitForSelector('#loginForm', { state: 'visible' });
-    await page.fill('#loginForm [name=username]', USER); await page.fill('#loginForm [name=password]', PW);
-    await page.click('#loginForm button[type=submit]');
     await page.waitForSelector('#menu .ext-add', { state: 'attached', timeout: 15000 });
-    console.log('ok 添加配置 in the menu after dialog login');
+    assert.equal(await page.isVisible('#loginForm'), false, 'the server must run with AUTH=off');
+    console.log('ok 添加配置 in the menu without login');
 
     // hold /api/sites to force the #/browse load race
     let release; const held = new Promise((r) => { release = r; });
