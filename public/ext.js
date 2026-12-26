@@ -677,6 +677,7 @@
     var fsNext = player && $('.ext-next', player);
     if (fsNext) fsNext.hidden = !ep || !$('#eps .ep[data-i="' + (Number(ep.getAttribute('data-i')) + 1) + '"]');
   }
+  new MutationObserver(function () { pollHistory(true); }).observe($('#app'), { childList: true });
   new MutationObserver(function () { markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
@@ -720,6 +721,31 @@
     new MutationObserver(remember).observe(select, { childList: true });
     remember();
   }
+
+  // Reloads the home or history list (the only pages with these ids) when another device changes it.
+  var historyText;
+  function pollHistory(opened) {
+    var load = window.tvbLoadHistory;
+    if (!load || !$('#contStrip,#clr') || (document.hidden && opened !== true)) return;
+    fetch('/api/history', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.text() : historyText; })
+      .then(function (text) {
+        if (text === historyText || window.tvbLoadHistory !== load || !$('#contStrip,#clr')) return;
+        historyText = text;
+        if (opened === true) return; // app.js is loading the same list for the new page
+        var old = document.activeElement.closest('#contStrip [data-id]');
+        return Promise.resolve(load()).then(function () {
+          if (!old || old.isConnected) return;
+          [].some.call(document.querySelectorAll('#contStrip [data-id]'), function (el) {
+            var same = ['repo', 'site', 'id'].every(function (k) { return el.dataset[k] === old.dataset[k]; });
+            if (same) el.focus({ preventScroll: true });
+            return same;
+          });
+        });
+      }).catch(function () {}); // the next poll retries
+  }
+  setInterval(pollHistory, 10000);
+  document.addEventListener('visibilitychange', pollHistory);
 
   // Re-fetches the selected config (same as the admin page's 刷新), then reloads so sites and views use it.
   function refreshConfig() {

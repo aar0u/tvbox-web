@@ -8,12 +8,35 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 2. Fix root causes. Do not use DOM rewriting, retry timers, or magic sizes to hide a bug.
 3. Keep `git merge upstream/main` low-conflict.
    - Before editing an upstream file, use a fork-only file or an existing hook if possible.
-   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/ext.css`, `public/favicon.svg`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, and this file.
+   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/ext.css`, `public/favicon.svg`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, `NOTES.zh.md`, and this file.
    - Add an upstream hook only when needed. Keep fork state and feature logic outside upstream files.
    - Fix upstream bugs in place with the smallest diff. Do not reformat or move upstream code.
    - Before finishing, inspect every upstream hunk. Keep only root-cause fixes and required hooks. Update the table below when an upstream-file change is retained.
    - Server extensions receive private `server/index.js` helpers only through `require('./ext').register({ route, json, readBody, jarProxy })`; require exported modules directly.
 4. Never commit `spider-runtime/build/spider-runtime.jar` or change `sniffer/package-lock.json`.
+
+## Source levels
+
+`NOTES.zh.md` is the user's version of this section; update both together.
+
+配置 (config) → 站点 / 片源 (site) → 线路 (line) → 集 (episode)
+
+| Level | Meaning | In the UI | In code |
+|---|---|---|---|
+| 配置 | One config URL that lists many sites. A 多仓 URL holds several configs; each appears as its own entry. | Top-right dropdown | `repo` |
+| 站点 / 片源 | One site in the config. 片源 means one title's entry on that site. | 换源 | `site`, `vod_id` |
+| 线路 | One of the playlists a 片源 offers, such as 蓝光1 and 蓝光2. | 线路 tabs | `flag` |
+| 集 | One playable item in a line. | Episode list | `ep_name`, `ep_index` |
+
+直连, 中转 and 中转索引 are not levels. They only describe how the video reaches the browser.
+
+**A playback failure never switches to another config.** The player retries a failed direct stream through the full relay when that applies, then tries the other lines of the same 片源, then other sites in the same config, then stops with an error.
+
+The config in use is not always the one in the top-right dropdown:
+
+- A title opened from history or favorites uses the config it was saved with.
+- Changing the dropdown does not affect the title that is already open.
+- If the selected config was removed or disabled, the next page load selects the first available one.
 
 ## Upstream files changed
 
@@ -25,7 +48,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config addi
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
+| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; expose the home and history list loaders so `ext.js` can refresh them; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 

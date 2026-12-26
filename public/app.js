@@ -255,14 +255,14 @@
     app.innerHTML = heroHtml() + '<div id="rows"><div class="hrow hidden" id="contRow"><div class="hd"><b>继续观看</b><a href="#/history">全部 ›</a></div><div class="strip" id="contStrip"></div></div>' +
       HOME_ROWS.map(function (r) { return '<div class="hrow"><div class="hd"><b>' + esc(r[1]) + '</b><a href="#/cat?' + qs({ t: r[2], c: r[0] }) + '">更多 ›</a></div><div class="strip" data-c="' + r[0] + '">' + skel(9) + '</div></div>'; }).join('') + '</div>';
     bindDb($('#rows')); stripArrows($('#rows')); document.body.classList.add('has-hero'); initHero();
-    api('/api/history').then(function (j) {
+    (window.tvbLoadHistory = function () { return api('/api/history').then(function (j) {
       var l = (j.list || []).slice(0, 15); if (!l.length) return;
       $('#contStrip').innerHTML = l.map(function (h) {
         return '<div class="vod" tabindex="0" data-hist="1"' + historyAttrs(h) + '><div class="pic">' + img(h.vod_pic) +
           '<span class="rm">' + esc(h.ep_name || '') + '</span><span class="prog">' + historyProgress(h) + '</span></div><div class="nm">' + esc(h.vod_name) + '</div></div>';
       }).join('');
       $('#contRow').classList.remove('hidden');
-    }).catch(function () { });
+    }).catch(function () { }); })();
     [].forEach.call(app.querySelectorAll('.strip[data-c]'), function (el) {
       apiRetry('/api/douban?' + qs({ c: el.getAttribute('data-c'), count: 20 }), { timeout: 20000 }).then(function (j) {
         el.innerHTML = (j.list || []).map(dbCard).join('') || '<div class="muted">暂无</div>';
@@ -475,7 +475,7 @@
         }).join('') || '<div class="empty">还没有观看记录</div>';
       }).catch(function (e) { $('#lst').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
     }
-    load();
+    (window.tvbLoadHistory = load)();
     $('#lst').onclick = function (e) {
       var it = e.target.closest('.hitem'); if (!it) return;
       var site = it.getAttribute('data-repo') + '|' + it.getAttribute('data-site');
