@@ -59,8 +59,10 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   assert.ok(peak > 2, 'probe more than one boundary per network round trip');
   const headers = {};
   let probes = 0;
+  const origins = new Set();
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     probes++;
+    origins.add(url.origin);
     assert.equal(options.redirect, 'manual');
     assert.equal(options.headers.get('range'), 'bytes=0-1023');
     assert.equal(options.headers.get('referer'), 'https://example.invalid/');
@@ -75,9 +77,8 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   assert.equal(await filterResponse(cue, base, new EventEmitter(), {}), clean, 'jar CUE needs no server-side probes');
   assert.equal(await filterResponse(unmarked, base, new EventEmitter(), {}), unmarked, 'jar PCR stays in the browser');
   const mixed = unmarked.replace('\n2\n', '\nhttps://elsewhere.invalid/2\n');
-  const before = probes;
-  assert.equal(await filterResponse(mixed, base, new EventEmitter(), {}, {}), mixed);
-  assert.equal(probes, before, 'mixed-origin PCR stays in the browser');
+  assert.equal(await filterResponse(mixed, base, new EventEmitter(), {}, { Referer: 'https://example.invalid/' }), mixed);
+  assert.deepEqual([...origins], ['https://example.invalid'], 'upstream headers never reach another origin');
   action = null;
   assert.equal(await load(proxied, 'manifest', '/px/m/token/index.m3u8', {
     getResponseHeader(name) { return headers[name]; }

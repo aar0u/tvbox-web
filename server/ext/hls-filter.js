@@ -44,9 +44,17 @@ function cdnRequest(url, range, signal) {
   });
 }
 
-function segmentProbe(upstreamHeaders) {
+function segmentProbe(upstreamHeaders, origin) {
   let requests = 64;
+  function publicCdn(url, range, signal) {
+    if (!requests || signal.aborted || url.protocol !== 'https:' || url.port || url.username || url.password ||
+        !url.hostname.includes('.') || isIP(url.hostname.replace(/^\[|\]$/g, ''))) return { status: 0 };
+    requests--;
+    return cdnRequest(url, range.Range, signal);
+  }
   return async (url, { headers: range, signal }) => {
+    // Upstream headers can hold credentials, so only the playlist's own origin receives them.
+    if (url.origin !== origin || url.username || url.password) return publicCdn(url, range, signal);
     if (!requests || signal.aborted) return { status: 0 };
     requests--;
     const h = new Headers(upstreamHeaders);
@@ -58,12 +66,7 @@ function segmentProbe(upstreamHeaders) {
     if (!redirects.has(response.status)) return response;
     const location = response.headers.get('location');
     await response.body?.cancel();
-    if (!location || !requests || signal.aborted) return { status: 0 };
-    const next = new URL(location, url);
-    if (next.protocol !== 'https:' || next.port || next.username || next.password ||
-        !next.hostname.includes('.') || isIP(next.hostname.replace(/^\[|\]$/g, ''))) return { status: 0 };
-    requests--;
-    return cdnRequest(next, range.Range, signal);
+    return location ? publicCdn(new URL(location, url), range, signal) : { status: 0 };
   };
 }
 
@@ -122,16 +125,7 @@ async function filterResponse(body, base, res, headers, upstreamHeaders, ocr) {
   res.once('close', abort);
   active++;
   try {
-    const origin = new URL(base).origin;
-    // Do not send upstream headers to another origin when probing a playlist.
-    const sameOrigin = uri => {
-      const url = new URL(uri, base);
-      return url.origin === origin && !url.username && !url.password;
-    };
-    const probe = upstreamHeaders && body.split(/\r?\n/).every(line => {
-      const uri = line.trim();
-      return !uri || uri.startsWith('#') || sameOrigin(uri);
-    }) && segmentProbe(upstreamHeaders);
+    const probe = upstreamHeaders && segmentProbe(upstreamHeaders, new URL(base).origin);
     const matchTerminal = probe && ((reference, tail, signal) => matchTerminalSegments(reference, tail, base, probe, signal));
     const prepare = ocr && probe && ((fragments, boundaries, signal) => require('./hls-ocr').prepare({
       body, base, upstreamHeaders, fragments, boundaries, signal, onWait: ocr.onWait, uris: ocr.uris,
