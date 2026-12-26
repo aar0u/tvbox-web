@@ -243,7 +243,7 @@ function playerPage() {
   let render;
   const window = {};
   runInNewContext(extension, {
-    window, document, MutationObserver: class { constructor(fn) { render = fn; } observe() {} },
+    window, document, setInterval() {}, MutationObserver: class { constructor(fn) { render = fn; } observe() {} },
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     fetch(url, init) {
       if (url === '/api/player-diagnostics') reports.push(JSON.parse(init.body));
