@@ -47,7 +47,7 @@ test('server extends only a closed CUE to its exact terminal repeat', async t =>
   assert.equal(browser.text, playlist(before, after, tail), 'no browser-side full-file reads');
   const crossOrigin = marked.replace('tail-1.ts', 'https://other.invalid/tail-1.ts');
   assert.equal((await serve(crossOrigin)).output, playlist(before, after, tail.replace('tail-1.ts', 'https://other.invalid/tail-1.ts')));
-  assert.deepEqual(fetched, []);
+  assert.deepEqual(fetched, ['ref-1.ts'], 'upstream headers never reach another origin');
 });
 
 test('terminal verification fails open without cancelling the original CUE cut', async t => {
