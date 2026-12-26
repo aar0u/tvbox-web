@@ -3,8 +3,11 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { test } = require('node:test');
+const https = require('node:https');
+const { Readable } = require('node:stream');
 const filter = require('../public/ext');
 const { filterResponse } = require('../server/ext/hls-filter');
+const { UA_PC } = require('../server/util');
 
 const base = 'https://fixture.invalid/list.m3u8';
 const disc = '#EXT-X-DISCONTINUITY\n';
@@ -45,9 +48,20 @@ test('server extends only a closed CUE to its exact terminal repeat', async t =>
   assert.equal((await serve(marked, null)).output, playlist(before, after, tail), 'no full-file reads for a JAR relay');
   const browser = await filter(marked, base, new AbortController().signal, null);
   assert.equal(browser.text, playlist(before, after, tail), 'no browser-side full-file reads');
-  const crossOrigin = marked.replace('tail-1.ts', 'https://other.invalid/tail-1.ts');
-  assert.equal((await serve(crossOrigin)).output, playlist(before, after, tail.replace('tail-1.ts', 'https://other.invalid/tail-1.ts')));
-  assert.deepEqual(fetched, ['ref-1.ts'], 'upstream headers never reach another origin');
+  const sent = [];
+  t.mock.method(https, 'get', (url, options, callback) => {
+    sent.push(options.headers);
+    const res = Readable.from([known.get(url.pathname.slice(1))], { objectMode: false });
+    res.statusCode = 206;
+    res.headers = { 'content-range': 'bytes 0-2/3', 'content-length': '3' };
+    process.nextTick(callback, res);
+    return { on() {} };
+  });
+  const crossOrigin = marked.replaceAll('tail-', 'https://other.invalid/tail-');
+  assert.equal((await serve(crossOrigin, { Authorization: 'secret' })).output, playlist(before, after));
+  assert.deepEqual(fetched, ['ref-1.ts', 'ref-2.ts'], 'only the playlist origin goes through fetch');
+  const bare = { 'User-Agent': UA_PC, Range: 'bytes=0-8388607' };
+  assert.deepEqual(sent, [bare, bare], 'upstream headers never reach another origin');
 });
 
 test('terminal verification fails open without cancelling the original CUE cut', async t => {
