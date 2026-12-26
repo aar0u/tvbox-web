@@ -363,7 +363,7 @@
     if (!key) return;
     var grid = $('#grid'); bindCards(grid);
     var cur = { tid: null, pg: 1, pagecount: 0, loading: false };
-    var homeList = [];
+    var homeList = [], filters = null;
     grid.innerHTML = '<div class="muted">加载中…</div>';
     var t0 = Date.now();
     var warm = setTimeout(function () { if (grid.textContent.indexOf('加载中') >= 0) grid.innerHTML = '<div class="muted">' + (state.siteMap[key].kind === 'csp' ? 'jar 爬虫首次加载需要预热（下载+转换），约 10–40 秒…' : '站点响应较慢，请稍候…') + '</div>'; }, 3000);
@@ -374,6 +374,7 @@
       homeList = j.list || [];
       var tabs = (homeList.length ? '<span class="tab on" data-tid="">推荐</span>' : '') + cls.map(function (c, i) { return '<span class="tab' + (!homeList.length && i === 0 ? ' on' : '') + '" data-tid="' + esc(c.type_id) + '">' + esc(c.type_name) + '</span>'; }).join('');
       $('#cats').innerHTML = tabs;
+      filters = window.tvbFilters?.($('#cats'), j, function () { loadCat(cur.tid, 1); });
       if (homeList.length) { grid.innerHTML = homeList.map(function (v) { return vodCard(v, key); }).join(''); }
       else if (cls.length) loadCat(cls[0].type_id, 1);
       else grid.innerHTML = '<div class="empty">没有内容</div>';
@@ -393,7 +394,8 @@
       cur.tid = tid; cur.pg = pg; cur.loading = true;
       if (pg === 1) grid.innerHTML = '<div class="muted">加载中…</div>';
       $('#moreBtn').classList.add('hidden');
-      apiRetry('/api/category?' + qs({ repo: state.repo, site: key, tid: tid, pg: pg }), { timeout: 30000 }).then(function (j) {
+      var get = function (ext) { return apiRetry('/api/category?' + qs({ repo: state.repo, site: key, tid: tid, pg: pg, ext: ext }), { timeout: 30000 }); };
+      (filters ? filters(tid, get) : get()).then(function (j) {
         if (cur.tid !== tid) return;
         var html = (j.list || []).map(function (v) { return vodCard(v, key); }).join('');
         if (pg === 1) grid.innerHTML = html || '<div class="empty">没有内容</div>'; else grid.insertAdjacentHTML('beforeend', html);
@@ -417,8 +419,8 @@
   }
 
   // aggregate search via SSE; returns a handle with close()
-  function streamSearch(wd, onResult, onDone, repo) {
-    var es = new EventSource('/api/search?' + qs({ repo: repo || state.repo, wd: wd }));
+  function streamSearch(wd, onResult, onDone, repo, sites) {
+    var es = new EventSource('/api/search?' + qs({ repo: repo || state.repo, wd: wd, sites: sites }));
     es.addEventListener('result', function (e) { try { onResult(JSON.parse(e.data)); } catch (x) { } });
     es.addEventListener('done', function (e) { es.close(); onDone && onDone(JSON.parse(e.data)); });
     es.addEventListener('fail', function (e) { es.close(); onDone && onDone({ error: JSON.parse(e.data).error }); });
@@ -447,7 +449,7 @@
     }, function (sum) {
       $('#sstat').textContent = '完成：' + sitesDone + ' 个站点，' + n + ' 条结果' + (sum && sum.skipped ? '（跳过 ' + sum.skipped + ' 个近期失效站点）' : '') + (sum && sum.error && !sitesDone ? ' ' + sum.error : '');
       if (!n) render();
-    });
+    }, undefined, window.tvbSearchSite?.(state.repo));
     $('#stabs').onclick = function (e) { var t = e.target.closest('.tab'); if (!t) return; filt = t.getAttribute('data-s'); [].forEach.call($('#stabs').children, function (x) { x.classList.toggle('on', x === t); }); render(); };
     $('#exact').onchange = render;
     cleanup = function () { es.close(); };
@@ -683,7 +685,8 @@
     var bwT = setInterval(function () { if (P.destroyed) return clearInterval(bwT); var c = srcCur(); if (c && P.hls && P.hls.bandwidthEstimate > 0 && !video.paused) { c.bw = P.hls.bandwidthEstimate; var r = $('#srcs .src.on .sp'); if (r) { r.textContent = fmtBw(c.bw); r.title = '当前下载速度'; } } }, 4000);
     // background: find every source of this title and test each one (same episode), so the list fills in while you watch
     // reruns on every 换源 open: sites that missed the first search get another chance, failed or other-episode results are retested
-    function probeSrcs() {
+    function probeSrcs(searchOnly) {
+      if (!searchOnly) P.srcTest = true; // set first: 换源 may open while a search-only run is still going
       if (P.srcSearching || !P.vod) return; P.srcSearching = 1; P.srcRunning = P.srcRunning || 0;
       var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), epNow = curEpName();
       P.srcs.forEach(function (c) { if (c !== srcCur() && !c.busy && (c.ok === false || c.ep !== epNow)) c.ok = undefined; });
@@ -693,7 +696,7 @@
         P.srcs.push({ site: site, siteName: siteName_, v: v, s: 100, sms: ms });
       }
       function pump() {
-        if (P.destroyed) return;
+        if (P.destroyed || !P.srcTest) return;
         while (P.srcRunning < 3) {
           var c = P.srcs.filter(function (x) { return x.s >= 100 && x.ok === undefined && !x.busy && x !== srcCur(); })[0]; if (!c) return;
           P.srcRunning++; c.busy = true; renderSrcs(); test(c).then(function () { P.srcRunning--; renderSrcs(); pump(); });
@@ -809,7 +812,7 @@
       var onStart = function () {
         if (started || token !== P.playToken) return;
         started = true; clearTimeout(P.startTimer); msg('');
-        if (!P.probedLines) setTimeout(function () { if (!P.destroyed && token === P.playToken && !P.switching && !P.probedLines) { P.probedLines = 1; probeLines(); probeSrcs(); } }, 8000);
+        if (!P.probedLines) setTimeout(function () { if (!P.destroyed && token === P.playToken && !P.switching && !P.probedLines) { P.probedLines = 1; probeLines(); } }, 8000); // other sites are searched only on 换源, failure or a missing poster
       };
       video.onloadedmetadata = function () {
         if (token !== P.playToken) return;
@@ -985,6 +988,7 @@
     }
 
     // manual source switch panel
+    $('#info').addEventListener('tvb:poster-wanted', function () { probeSrcs(true); }, { once: true });
     $('#bSwitch').onclick = function () { var p = $('#srcPop'), open = p.classList.toggle('hidden') === false; this.classList.toggle('on', open); if (open) { renderSrcs(); probeSrcs(); p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } };
     $('#srcClose').onclick = function () { $('#srcPop').classList.add('hidden'); $('#bSwitch').classList.remove('on'); };
     var oldSwitchPanel = function () { // replaced by the sources list (user 2026-11-03); kept unused

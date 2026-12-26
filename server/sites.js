@@ -193,7 +193,8 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
   let list = cfg.sites.filter(s => s.searchable !== 0 && supported(s));
   if (only) list = list.filter(s => only.includes(s.key));
   const alive = [], skipped = [], args = [wd, false, 1];
-  for (const site of list) (isDead(`${repoId}|${site.key}`) ? skipped : alive).push(site);
+  // A site the caller asked for by name is tried even when recently dead: skipping it would search nothing.
+  for (const site of list) (!only && isDead(`${repoId}|${site.key}`) ? skipped : alive).push(site);
   // Do not reopen a dead site just to return its last good answer.
   if (skipped.length) {
     const suffix = `|search|${JSON.stringify(args)}`;

@@ -384,7 +384,11 @@
       var poster = $('.iposter', info);
       if (!poster) { poster = document.createElement('div'); poster.className = 'iposter'; info.prepend(poster); }
       poster.classList.toggle('ext-poster-empty', !pic);
-      if (!pic) { poster.textContent = '暂无封面'; return; }
+      if (!pic) {
+        poster.textContent = '暂无封面';
+        if (info.dispatchEvent) info.dispatchEvent(new Event('tvb:poster-wanted')); // app.js searches other sites once
+        return;
+      }
       state.tried.add(pic);
       state.current = pic;
       poster.innerHTML = img(pic);
@@ -444,13 +448,120 @@
     }, true);
   });
 
-  // 站点 is a content view like 电影, so it is a category tab; app.js markNav highlights it by data-k.
-  var lastCat = $('#topCats a:last-of-type');
-  if (lastCat) {
-    var a = document.createElement('a');
-    a.href = '#/browse'; a.setAttribute('data-k', 'browse'); a.textContent = '站点';
-    lastCat.after(a);
+  // 站点 is the picked config's view, so it shares a control with the picker; app.js markNav highlights it by data-k.
+  var pref = $('#navLinks .pref');
+  if (pref && pref.before) {
+    var source = document.createElement('span'), a = document.createElement('a');
+    source.className = 'ext-source';
+    a.href = '#/browse'; a.className = 'ext-sites'; a.setAttribute('data-k', 'browse'); a.textContent = '站点';
+    pref.before(source);
+    source.append(a, pref);
   }
+
+  // Filter rows of the 站点 view (TVBox `filters`). The returned load(tid, request) shows the rows of category `tid` and passes the
+  // chosen values to `request` as the api's `ext`; a response those values have since replaced never settles.
+  window.tvbFilters = function (cats, home, reload) {
+    var box = document.createElement('div'), chosen = {}, shown, open = false;
+    cats.after(box);
+    // Picking a category unfolds its rows; clicking it again folds them, as they push the posters down.
+    // A category with filters carries a funnel (as in FongMi) and the number of choices made.
+    function rowsOf(tid) { return [].concat((home.filters || {})[tid] || []); } // a site may send one filter unwrapped, as FongMi allows
+    function update() {
+      [].forEach.call(cats.querySelectorAll('.tab'), function (tab) {
+        var tid = tab.getAttribute('data-tid'), rows = rowsOf(tid);
+        tab.tabIndex = 0; // app.js leaves these out of keyboard and remote focus, and they open the filters
+        if (!rows.length) return;
+        var count = rows.filter(function (f) { var v = values(tid)[f.key]; return v !== undefined && v !== ''; }).length;
+        tab.setAttribute('data-filters', count || '');
+        tab.setAttribute('aria-expanded', String(open && tid === shown));
+      });
+      [].forEach.call(box.querySelectorAll('.ext-filter'), function (row) { row.hidden = !open; });
+    }
+    // Capture, so that app.js does not reload the category that is only being unfolded.
+    cats.addEventListener('click', function (e) {
+      var tab = e.target.closest('.tab');
+      if (!tab) return;
+      if (!tab.getAttribute('data-tid')) show(''); // 推荐 loads nothing, so the last category's rows go here
+      if (!tab.hasAttribute('data-filters')) return;
+      if (!tab.classList.contains('on')) { open = true; return; }
+      e.stopPropagation();
+      open = !open;
+      update();
+    }, true);
+    function values(tid) {
+      return chosen[tid] = chosen[tid] || rowsOf(tid).reduce(function (all, f) { if (f.init) all[f.key] = f.init; return all; }, {});
+    }
+    function ext(tid) {
+      var picked = values(tid), out = {};
+      Object.keys(picked).forEach(function (k) { if (picked[k] !== '') out[k] = picked[k]; });
+      return Object.keys(out).length ? JSON.stringify(out) : '';
+    }
+    update(); // app.js calls load only when a category is fetched
+    function show(tid) {
+      if (tid !== shown) {
+        shown = tid;
+        box.textContent = '';
+        rowsOf(tid).forEach(function (f) {
+          var row = document.createElement('div'), label = document.createElement('span');
+          row.className = 'tabs ext-filter'; label.className = 'muted'; label.textContent = f.name; row.appendChild(label);
+          var current = values(tid)[f.key];
+          (f.value || []).forEach(function (option, i) {
+            var item = document.createElement('span');
+            item.textContent = option.n; item.tabIndex = 0;
+            item.className = 'tab' + ((current === undefined ? i === 0 : String(option.v) === String(current)) ? ' on' : '');
+            item.onclick = function () {
+              values(tid)[f.key] = option.v;
+              [].forEach.call(row.querySelectorAll('.tab'), function (x) { x.classList.toggle('on', x === item); });
+              update();
+              reload();
+            };
+            row.appendChild(item);
+          });
+          box.appendChild(row);
+        });
+        update();
+      }
+    }
+    return function (tid, request) {
+      show(tid);
+      var sent = ext(tid);
+      function current() { return ext(tid) === sent; }
+      return request(sent).then(
+        function (j) { return current() ? j : new Promise(function () { }); },
+        function (e) { if (current()) throw e; return new Promise(function () { }); });
+    };
+  };
+
+  // Search scope inside the header search box, so it is chosen before anything is sent; remembered per config.
+  var scopeKey = function (repo) { return 'searchSite:' + repo; };
+  window.tvbSearchSite = function (repo) { return localStorage.getItem(scopeKey(repo)) || ''; };
+  function addScope(form, repoSel) {
+    var scope = document.createElement('select'), scopeRepo = '';
+    scope.setAttribute('aria-label', '搜索范围');
+    scope.add(new Option('全部', ''));
+    form.prepend(scope);
+    scope.onchange = function () {
+      localStorage.setItem(scopeKey(scopeRepo), scope.value);
+      if (/^#\/search/.test(location.hash)) window.dispatchEvent(new Event('hashchange')); // app.js reruns the search
+    };
+    function loadScope() {
+      var repo = repoSel.value;
+      if (!repo || repo === scopeRepo) return;
+      scopeRepo = repo;
+      scope.length = 1;
+      fetch('/api/sites?repo=' + encodeURIComponent(repo), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+        if (repo !== scopeRepo) return;
+        j.sites.forEach(function (s) { if (s.supported && s.searchable !== 0) scope.add(new Option(s.name, s.key)); });
+        scope.value = window.tvbSearchSite(repo);
+        if (scope.selectedIndex < 0) { scope.value = ''; scope.onchange(); } // the remembered site left the config
+      }).catch(function () { scopeRepo = ''; });
+    }
+    repoSel.addEventListener('change', loadScope);
+    new MutationObserver(loadScope).observe(repoSel, { childList: true });
+    loadScope();
+  }
+  var searchForm = $('#searchForm'), repoSelect = $('#repoSel');
+  if (searchForm && searchForm.prepend && repoSelect) addScope(searchForm, repoSelect);
 
   var siteNames = {}; // repo -> Promise of {siteKey: name}
   function siteName(repo, key) {
@@ -700,20 +811,20 @@
   new MutationObserver(function () { markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
-  // Admin items in the ☰ menu: #navLinks cannot shrink, and on phones .pref must fit upstream's 110px slot.
+  // Admin items in the ☰ menu.
   function addButton() { // rechecked when the login dialog closes: app.js logs in without a reload
-    if ($('.ext-add')) return;
+    if ($('.ext-admin')) return;
     fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
       var pw = $('#pwBtn');
-      if (!j.user || !j.user.is_admin || !pw || $('.ext-add')) return;
+      if (!j.user || !j.user.is_admin || !pw || $('.ext-admin')) return;
       // /admin is the default ADMIN_PATH
-      [['ext-add', '添加配置', openAdd], ['ext-refresh', '刷新配置', refreshConfig], ['ext-admin', '管理后台', function () { location.href = '/admin'; }]].forEach(function (d) {
+      [['ext-refresh', '刷新配置', refreshConfig], ['ext-admin', '管理后台', function () { location.href = '/admin'; }]].forEach(function (d) {
         var item = document.createElement('a');
         item.href = 'javascript:void 0'; item.className = d[0]; item.textContent = d[1];
         pw.parentNode.insertBefore(item, pw);
         item.onclick = function () { $('#menu').classList.add('hidden'); d[2](); };
       });
-      if (j.auth === false) [pw, $('#logoutBtn')].forEach(function (item) { item.classList.add('hidden'); });
+      if (j.auth === false) [pw, $('#logoutBtn'), $('#menuUser')].forEach(function (item) { item.classList.add('hidden'); });
     }).catch(function () { });
   }
 
@@ -779,39 +890,4 @@
   addButton();
   var login = $('#loginView');
   if (login) new MutationObserver(function () { if (login.classList.contains('hidden')) addButton(); }).observe(login, { attributes: true, attributeFilter: ['class'] });
-
-  function openAdd() {
-    if ($('.ext-cfg')) return;
-    var m = document.createElement('div');
-    m.className = 'modal ext-cfg';
-    m.innerHTML = '<form class="card"><h2>添加配置</h2>' +
-      '<input name="url" placeholder="配置地址（TVBox / FongMi 接口）">' +
-      '<input name="name" placeholder="名称（可选）">' +
-      '<textarea name="content" placeholder="或粘贴配置 JSON（可选）"></textarea>' +
-      '<div class="row"><button type="submit">添加</button><button type="button" class="ghost" data-close>取消</button></div>' +
-      '<p class="err"></p></form>';
-    document.body.appendChild(m);
-    var f = $('form', m), err = $('.err', m);
-    var closed = false; // cancelled mid-request: do not switch
-    $('[data-close]', m).onclick = function () { closed = true; m.remove(); };
-    var submit = $('button[type=submit]', m);
-    f.onsubmit = function (e) {
-      e.preventDefault();
-      if (submit.disabled) return;
-      var b = { url: f.url.value.trim(), name: f.name.value.trim(), content: f.content.value.trim() };
-      err.textContent = '加载配置中…';
-      submit.disabled = true;
-      fetch('/api/configs', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
-        .then(function (r) { return r.json(); })
-        .then(function (j) {
-          if (j.error) { err.textContent = j.error; submit.disabled = false; return; }
-          if (closed) return;
-          // switch like FongMi; app.js reads the selected repo from localStorage 'repo'
-          err.textContent = '已添加并切换：' + j.info;
-          try { localStorage.setItem('repo', j.repo); } catch (e2) { }
-          setTimeout(function () { location.hash = '#/browse'; location.reload(); }, 800);
-        })
-        .catch(function (e2) { err.textContent = e2.message; submit.disabled = false; });
-    };
-  }
 })();

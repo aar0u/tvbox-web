@@ -1,6 +1,6 @@
 # Fork notes
 
-Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, config adding, HLS ad filtering, and FongMi-compatible history sync.
+Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, HLS ad filtering, and FongMi-compatible history sync.
 
 ## Rules
 
@@ -48,7 +48,7 @@ The config in use is not always the one in the top-right dropdown:
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; expose the home and history list loaders so `ext.js` can refresh them; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
+| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; expose the home and history list loaders so `ext.js` can refresh them; pass the `ext.js` site choice to the search page's request; no automatic cross-site source probing when playback starts (a missing poster runs one search without testing the sources); `ext.js` filter rows in the 站点 view; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 

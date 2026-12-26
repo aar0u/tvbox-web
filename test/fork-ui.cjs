@@ -14,12 +14,12 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
   await page.route(/\/img\?/, (r) => r.abort());
   await page.addInitScript(() => { document.addEventListener('play', (e) => { e.target.muted = true; }, true); });
   const go = (h) => page.goto(WEB + '/' + h, { waitUntil: 'domcontentloaded' });
-  let addedConfig = null, added = null;
+  let addedConfig = null;
   try {
     await go('');
-    await page.waitForSelector('#menu .ext-add', { state: 'attached', timeout: 15000 });
+    await page.waitForSelector('#menu .ext-admin', { state: 'attached', timeout: 15000 });
     assert.equal(await page.isVisible('#loginForm'), false, 'the server must run with AUTH=off');
-    console.log('ok 添加配置 in the menu without login');
+    console.log('ok 管理后台 in the menu without login');
 
     // hold /api/sites to force the #/browse load race
     let release; const held = new Promise((r) => { release = r; });
@@ -36,26 +36,16 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     assert.ok(await page.evaluate(() => history.length) <= histLen + 1, 'extra history entries');
     console.log('ok 站点 page waits for the config list');
 
-    await page.click('#menuBtn'); await page.click('#menu .ext-add');
-    assert.ok(await page.$eval('#menu', (m) => m.classList.contains('hidden')), 'menu left open');
-    await page.fill('.ext-cfg [name=url]', 'http://127.0.0.1:1/none');
-    await page.click('.ext-cfg button[type=submit]');
-    await page.waitForFunction(() => /失败/.test(document.querySelector('.ext-cfg .err').textContent), null, { timeout: 15000 });
-    assert.equal(await page.$eval('.ext-cfg button[type=submit]', (x) => x.disabled), false, 'submit not re-enabled after error');
-    await page.fill('.ext-cfg [name=url]', '');
-    await page.fill('.ext-cfg [name=name]', 'fork-ui-test');
-    await page.fill('.ext-cfg [name=content]', JSON.stringify({ sites: [{ key: 'fork_ui', name: 'fork UI CMS', type: 1, api: 'https://example.com/api.php/provide/vod/' }] }));
-    // cleanup id from the response, not from UI state that may never arrive
-    added = page.waitForResponse((r) => /\/api\/configs$/.test(r.url()) && r.request().method() === 'POST');
-    added.catch(() => {});
-    await page.click('.ext-cfg button[type=submit]');
-    assert.equal(await page.$eval('.ext-cfg button[type=submit]', (x) => x.disabled), true, 'submit not disabled while adding');
-    const addedRepo = (await (await added).json()).repo;
-    addedConfig = String(addedRepo || '').split('.')[0] || null;
-    await page.waitForFunction(() => document.querySelectorAll('#siteSel option').length > 0 && /fork UI CMS/.test(document.querySelector('#siteSel').textContent), null, { timeout: 20000 });
-    assert.equal(await page.$eval('#repoSel', (s) => s.value), addedRepo);
-    assert.equal(await page.$eval('#repoSel', (s) => s.options[s.selectedIndex].text), 'fork-ui-test');
-    console.log('ok add config switches to it (config ' + addedConfig + ')');
+    const api = `${WEB}/${ADMIN}/api/configs`;
+    const content = JSON.stringify({ sites: [{ key: 'fork_ui', name: 'fork UI CMS', type: 1, api: 'https://example.com/api.php/provide/vod/' }] });
+    assert.equal((await ctx.request.post(api, { data: { name: 'fork-ui-test', content } })).status(), 200);
+    addedConfig = (await (await ctx.request.get(api)).json()).configs.find((c) => c.name === 'fork-ui-test').id;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(`#repoSel option[value="${addedConfig}"]`, { state: 'attached', timeout: 20000 });
+    await page.selectOption('#repoSel', String(addedConfig));
+    // app.js reloads the 站点 view by itself
+    await page.waitForFunction(() => /fork UI CMS/.test(document.querySelector('#siteSel')?.textContent || ''), null, { timeout: 20000 });
+    console.log('ok picking a config switches to it (config ' + addedConfig + ')');
 
     const hit = await page.evaluate(async () => {
       for (const r of (await (await fetch('/api/repos')).json()).repos) {
@@ -92,9 +82,6 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     console.log('fork ui checks passed');
   } finally {
     // each step guarded: the context must always close (over CDP it lives in the user's browser)
-    if (!addedConfig && added) {
-      try { addedConfig = String((await (await added).json()).repo || '').split('.')[0] || null; } catch { /* nothing was added */ }
-    }
     if (addedConfig) {
       try {
         const r = await ctx.request.delete(`${WEB}/${ADMIN}/api/configs/${addedConfig}`);

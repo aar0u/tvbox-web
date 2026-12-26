@@ -1,24 +1,67 @@
-.ext-cfg textarea{min-height:80px;resize:vertical;font:12px monospace}
 /* Native arrows overlap these pills. */
-#repoSel,.pbtns select,.bar select{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
+#repoSel,.pbtns select,.bar select,#searchForm select{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
   background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
 .pbtns select{padding-block:6px;padding-left:14px;font-size:13px;font-weight:500;color:#fff;background-color:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
 .pbtns select:hover{background-color:var(--glass2)}
 .pbtns select:not(:focus){border-color:var(--glass-bd);box-shadow:var(--hl)}
-.ext-wait{display:flex;align-items:center;justify-content:center;gap:10px}
-#app>.ext-wait{padding-top:30vh;font-size:16px}
-/* Source picker: fixed width so the header does not shift when names load; a light glides back and forth until then. */
-#repoSel{width:130px}
-@media(max-width:760px){#repoSel{width:92px}}
+/* Search scope: the left cap of the header search box. */
+#searchForm select{flex:none;max-width:108px;height:39px;padding:0 28px 0 14px;font-size:13px;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px 0 0 999px;border-right:0}
+#searchForm select+input{border-radius:0}
+/* A fixed width: growing on focus pulled the scope picker and its list apart. */
+#searchForm{transition:none}
+@media(min-width:761px){#searchForm,#searchForm:focus-within{min-width:200px;max-width:280px}}
+#searchForm select+input:focus{box-shadow:var(--hl);border-color:var(--ac)}
+/* A hovered tab lifts 1px, which the scrolling row would clip. */
+.tabs{padding-top:2px}
+/* Upstream's hover background would also repaint the selected tab; border-box keeps the gradient from tiling into the transparent border. */
+.tab.on,.tab.on:hover{background:var(--grad) border-box}
+/* Upstream squares off whatever has focus, so a clicked tab changed shape. */
+.tab:focus{border-radius:16px}
+/* 站点 view filters */
+#cats>.tab[data-filters]{display:inline-flex;align-items:center;gap:6px}
+#cats>.tab[data-filters]::before{content:attr(data-filters);order:1}
+#cats>.tab[data-filters=""]::before{display:none}
+#cats>.tab[data-filters]::after{content:"";order:2;width:12px;height:12px;background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M0 1h12L7.5 6.5V12l-3-1.5v-4z%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 12 12%27%3E%3Cpath d=%27M0 1h12L7.5 6.5V12l-3-1.5v-4z%27/%3E%3C/svg%3E") center/contain no-repeat}
+.ext-filter[hidden]{display:none}
+.ext-filter{align-items:center;margin-bottom:8px}
+.ext-filter>.muted{flex:0 0 auto;min-width:3em;font-size:13px}
+/* The header links share the current tab's red underline: on hover, and on the current page. */
+#navLinks a[data-k]{position:relative}
+/* 14px below the middle and 22px wide, as upstream draws it (.ind) under a two-character tab. */
+#navLinks a[data-k].on::after,#navLinks a[data-k]:hover::after,#topCats a:not(.on):hover::after{content:"";display:block;position:absolute;left:calc(50% - var(--line-w,22px) / 2);right:auto;width:var(--line-w,22px);bottom:calc(50% - 14px);height:3px;border-radius:3px;background:var(--grad);box-shadow:0 0 10px rgba(255,61,104,.8)}
+#navLinks .ext-source>a.ext-sites::after{left:calc(50% + 2px - var(--line-w,22px) / 2)} /* its padding is uneven */
+/* 站点 shows the sites of the picked config, so the two are one control. */
+.ext-source{display:flex;align-items:center;height:39px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl)}
+#navLinks .ext-source>a.ext-sites{padding:0 12px 0 16px;font-size:13px;line-height:22px;border-radius:0;border-right:1px solid var(--glass-bd)}
+/* A fixed width, so the header does not shift when names load; a light glides back and forth until then. */
+.ext-source>.pref>#repoSel{width:130px;height:37px;padding:0 28px 0 14px;font-size:13px;color:var(--tx);background-color:transparent;border:0;border-radius:999px;box-shadow:none}
 .pref{position:relative}
 .pref:not(.ext-ready)>#repoSel:empty{background-image:none;pointer-events:none}
-.pref:not(.ext-ready):has(>#repoSel:empty)::after{content:"";position:absolute;inset:0;border-radius:10px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent) 0/35% 100% no-repeat;animation:ext-glide 1.8s ease-in-out infinite alternate}
+.pref:not(.ext-ready):has(>#repoSel:empty)::after{content:"";position:absolute;inset:0;border-radius:999px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent) 0/35% 100% no-repeat;animation:ext-glide 1.8s ease-in-out infinite alternate}
 @keyframes ext-glide{from{background-position:-12% 0}to{background-position:112% 0}}
+/* Mid widths: keep the category tabs and the search box usable. */
+@media(min-width:761px) and (max-width:1100px){
+  #topCats a{padding-inline:8px}
+  #top{--line-w:18px} /* the narrower tabs get a shorter upstream underline */
+  .ext-source>.pref>#repoSel{width:100px}
+  #searchForm select{max-width:80px}
+}
+@media(max-width:760px){
+  #searchForm select{max-width:76px;height:36px;padding:0 22px 0 10px;font-size:12px;background-position:right 8px center}
+  #searchForm{flex-basis:50%} /* or the narrower tabs fit the first row and squeeze the search box */
+  #topCats{flex-basis:calc(100% - 154px)}
+  #topCats a{padding-inline:6px} /* fits all five on a 390px phone */
+  .ext-source{order:5;height:36px} /* the slot upstream gives the picker */
+  .ext-source>.pref>#repoSel{width:84px;height:34px;font-size:12px}
+}
+.ext-wait{display:flex;align-items:center;justify-content:center;gap:10px}
+#app>.ext-wait{padding-top:30vh;font-size:16px}
 .logo span{display:none}
 #clock:empty::before{content:"00:00";visibility:hidden} /* reserves the width until the time is set */
 /* Keep the category tabs visible when the header is too narrow for the clock. */
-@media(max-width:1027px){#clock{display:none}}
+@media(max-width:1100px){#clock{display:none}}
 .hitem .ext-src{display:inline-block;margin-right:6px;padding:0 6px;border-radius:6px;font-size:11px;background:var(--grad,#2f7cf6);color:#fff;vertical-align:1px}
 
 html:has(.ext-web-fs){overflow:hidden}
