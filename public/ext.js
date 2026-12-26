@@ -241,6 +241,24 @@
     if (spinner) spinner.hidden = !loading;
   };
 
+  // The player has no audio track menu, so only say that the source offers a choice.
+  function showAudioTracks(manifest) {
+    var info = $('#lineInfo'), names = new Set();
+    if (!info) return;
+    (manifest.match(/^#EXT-X-MEDIA:.*TYPE=AUDIO.*$/gm) || []).forEach(function (line) {
+      var name = /[:,]NAME="([^"]*)"/.exec(line), language = /[:,]LANGUAGE="([^"]*)"/.exec(line);
+      names.add((name && name[1]) || (language && language[1]) || '未命名'); // each bitrate group repeats the same names
+    });
+    var label = $('.ext-audio', info);
+    if (label) label.remove();
+    if (names.size < 2) return;
+    label = document.createElement('span');
+    label.className = 'ext-audio';
+    label.textContent = ' · 音轨 ×' + names.size;
+    label.title = Array.from(names).join(' / ');
+    info.appendChild(label);
+  }
+
   window.tvbHlsPlaylistLoader = function (player, playOriginal, local, extendStartup) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
@@ -275,6 +293,7 @@
             // Do not shorten one track independently of another track or variant.
             singleTimeline = (text.match(/^#EXT-X-STREAM-INF:/gm) || []).length <= 1 && !/^#EXT-X-MEDIA:.*(?:,|:)URI=/m.test(text);
             if (!singleTimeline) reportAdFilter({ outcome: 'skip-multi' });
+            showAudioTracks(text);
           }
           var report = serverFilter && networkDetails && networkDetails.getResponseHeader && networkDetails.getResponseHeader('X-TVB-HLS-Filter');
           if (!report && serverFilter && typeof text === 'string' && text.startsWith('#EXTM3U\n# TVB: filtering\n')) {
