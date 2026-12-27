@@ -448,12 +448,12 @@
     }, true);
   });
 
-  // 站点 is the picked config's view, so it shares a control with the picker; app.js markNav highlights it by data-k.
+  // 配置 opens the picked config's sites, so it shares a control with the picker; app.js markNav highlights it by data-k.
   var pref = $('#navLinks .pref');
   if (pref && pref.before) {
     var source = document.createElement('span'), a = document.createElement('a');
     source.className = 'ext-source';
-    a.href = '#/browse'; a.className = 'ext-sites'; a.setAttribute('data-k', 'browse'); a.textContent = '站点';
+    a.href = '#/browse'; a.className = 'ext-sites'; a.setAttribute('data-k', 'browse'); a.textContent = '配置';
     pref.before(source);
     source.append(a, pref);
   }
@@ -592,6 +592,13 @@
       el.setAttribute('data-ext-src', '1');
       var repo = el.getAttribute('data-repo'), key = el.getAttribute('data-site');
       if (!repo || !key) return;
+      var cover = !el.classList.contains('hitem') && $('.pic', el);
+      if (cover) {
+        var del = document.createElement('button');
+        del.type = 'button'; del.className = 'ext-del'; del.textContent = '✕';
+        del.setAttribute('aria-label', '删除观看记录');
+        cover.appendChild(del);
+      }
       siteName(repo, key).then(function (name) {
         var tag = document.createElement('span');
         tag.textContent = name;
@@ -605,6 +612,72 @@
       });
     });
   }
+
+  // History saves that report failure (app.js sends through here). `failedIn` is the player whose latest save failed.
+  var saveSeq = 0, failedIn = null, heldURL = null, closing = false;
+  // a closing page is still 'visible' at pagehide; this listener runs before the player's, which saves there
+  window.addEventListener('pagehide', function () { closing = true; });
+  window.addEventListener('pageshow', function () { closing = false; });
+  window.tvbSendHistory = function (body, force, toast) {
+    // a hidden or closing page cannot read the answer; the beacon is the sturdier send there
+    if (force && (closing || document.visibilityState === 'hidden') && navigator.sendBeacon) {
+      try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { }
+    }
+    var seq = ++saveSeq, player = window.tvbFlushHistory, ctl = window.AbortController ? new AbortController() : null;
+    if (ctl) setTimeout(function () { ctl.abort(); }, 5000);
+    return fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true, signal: ctl && ctl.signal })
+      .then(function (r) { return r.ok; }, function () { return false; })
+      .then(function (ok) {
+        if (seq !== saveSeq) return ok; // an older answer must not overrule a newer one
+        failedIn = ok ? null : player;
+        if (!ok) toast('观看记录保存失败，请检查网络或刷新页面', 5000);
+        return ok;
+      });
+  };
+  // Leaving the player waits for its last save, and a failed one can keep the player open.
+  // app.js does not turn the page while this returns true.
+  window.tvbHoldPage = function (e) {
+    var flush = window.tvbFlushHistory;
+    if (!flush || e.tvbSaved) return false;
+    var from = heldURL || e.oldURL, to = location.href;
+    if (to === from) { heldURL = null; return true; }
+    heldURL = from;
+    Promise.resolve(flush()).then(function (ok) {
+      if (location.href !== to) return; // a later navigation decides
+      heldURL = null;
+      // ok is undefined when there was nothing new to send
+      if ((ok === false || (ok === undefined && failedIn === flush)) && !confirm('观看记录保存失败，仍要离开吗？\n取消则留在播放页。')) return window.history.replaceState(null, '', from);
+      var go = new Event('hashchange');
+      go.tvbSaved = true;
+      window.dispatchEvent(go);
+    });
+    return true;
+  };
+  window.addEventListener('beforeunload', function (e) {
+    if (failedIn && failedIn === window.tvbFlushHistory) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // capture, so the card under the button does not open
+  document.addEventListener('click', function (e) {
+    var del = e.target.closest && e.target.closest('.ext-del');
+    if (!del) return;
+    e.stopPropagation();
+    var card = del.closest('.vod');
+    var query = new URLSearchParams({ site: card.getAttribute('data-repo') + '|' + card.getAttribute('data-site'), id: card.getAttribute('data-id') });
+    fetch('/api/history?' + query, { method: 'DELETE', credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw new Error(); return window.tvbLoadHistory(); })
+      .catch(function () { note('删除失败'); });
+  }, true);
+
+  // a mouse wheel only scrolls vertically: turn it sideways over a tab row, until the row ends
+  document.addEventListener('wheel', function (e) {
+    var row = e.target.closest && e.target.closest('.tabs,#topCats');
+    if (!row || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+    var max = row.scrollWidth - row.clientWidth;
+    if (max <= 0 || (e.deltaY < 0 ? row.scrollLeft <= 0 : row.scrollLeft >= max - 1)) return;
+    e.preventDefault();
+    row.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1); // Firefox counts lines
+  }, { passive: false });
 
   var defaultTitle = document.title;
   var headerClock = $('#clock');

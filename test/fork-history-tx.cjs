@@ -63,6 +63,16 @@ delete process.env.FONGMI_USER;
     assert.equal(db.isTransaction ?? false, false);
     console.log('ok failing batch rolled back (force delete undone, no partial rows, no open transaction)');
 
+    // a forced replace keeps the rate and episode index, which FongMi rows do not carry
+    db.prepare("UPDATE history SET vod_name='A', ep_index=4, playback_rate=1.5 WHERE vod_id='a'").run();
+    const local = () => db.prepare('SELECT ep_index, playback_rate FROM history').all().map((r) => ({ ...r }));
+    await receiveHistory([{ key: 's@@@a', vodName: 'A', vodRemarks: 'e1', createTime: now }], cfg, true);
+    assert.deepEqual(local(), [{ ep_index: 4, playback_rate: 1.5 }]);
+    await receiveHistory([{ key: 't@@@other', vodName: 'A', vodRemarks: 'e2', createTime: now }], cfg, true);
+    assert.deepEqual(local(), [{ ep_index: 0, playback_rate: 1.5 }]); // same title elsewhere, different episode
+    await receiveHistory([{ key: 's@@@a', vodName: 'A', vodRemarks: 'e1', createTime: now }], cfg, true);
+    console.log('ok forced replace keeps playback rate and episode index');
+
     // non-finite createTime must not pin a row forever
     assert.equal(await receiveHistory([{ key: 's@@@d', createTime: Infinity }], cfg, false), 1);
     const d = db.prepare("SELECT updated FROM history WHERE vod_id='d'").get().updated;

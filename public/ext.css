@@ -37,7 +37,7 @@
 #navLinks a[data-k]{position:relative}
 /* 14px below the middle and 22px wide, as upstream draws it (.ind) under a two-character tab. */
 #navLinks a[data-k].on::after,#navLinks a[data-k]:hover::after,#topCats a:not(.on):hover::after{content:"";display:block;position:absolute;left:calc(50% - var(--line-w,22px) / 2);right:auto;width:var(--line-w,22px);bottom:calc(50% - 14px);height:3px;border-radius:3px;background:var(--grad);box-shadow:0 0 10px rgba(255,61,104,.8)}
-/* 站点 shows the sites of the picked config, so the two are one control. */
+/* 配置 shows the sites of the picked config, so the two are one control. */
 .ext-source{position:relative;display:flex;align-items:center;height:39px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl)}
 #navLinks .ext-source>a.ext-sites{padding:0 18px;font-size:13px;line-height:22px;border-radius:0;border-right:1px solid var(--glass-bd)}
 /* A fixed width, so the header does not shift when names load or change; a light glides across the whole control until then. */
@@ -61,6 +61,15 @@
   .ext-source{order:5;height:36px} /* the slot upstream gives the picker */
   .ext-source>.pref>#repoSel{width:84px;height:34px;padding-left:10px;font-size:12px}
 }
+/* The score badge goes under the site badge, as narrow cards cannot fit both in a row. */
+.vod .site~.rt{top:32px}
+/* 继续观看: delete from the cover */
+.vod .ext-del{position:absolute;right:4px;top:4px;z-index:1;width:24px;height:24px;padding:0;font-size:11px;line-height:1;color:#fff;background:rgba(0,0,0,.55);border:0;border-radius:50%;box-shadow:none;cursor:pointer}
+.vod .ext-del:hover{background:rgba(0,0,0,.85)}
+.vod[data-hist] .site{max-width:calc(100% - 44px)}
+/* the source an automatic switch is trying */
+.src.trying{border-color:var(--ac);animation:ext-trying .7s ease-in-out infinite alternate}
+@keyframes ext-trying{to{background:rgba(255,61,104,.28)}}
 .ext-wait{display:flex;align-items:center;justify-content:center;gap:10px}
 #app>.ext-wait{padding-top:30vh;font-size:16px}
 .logo span{display:none}

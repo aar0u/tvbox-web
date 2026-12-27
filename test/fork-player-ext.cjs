@@ -242,7 +242,7 @@ function playerPage() {
     createElement: () => ({}), head: { appendChild() {} }
   };
   let render;
-  const window = {};
+  const window = { addEventListener() {} };
   runInNewContext(extension, {
     window, document, setInterval() {}, MutationObserver: class { constructor(fn) { render = fn; } observe() {} },
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
@@ -333,9 +333,9 @@ test('detail and history use the same poster after trying saved, primary and mat
   const P = { repo: '1', site: 'b', id: '2', history, vod, lines: [{}], li: 0 };
   P.media = { site: '1|b', id: '2', vod: P.vod, flag: 'main', index: 0, name: '01' };
   const save = runInNewContext(saveHistory + '\nsaveHistory', {
-    window, $: () => info, q: {}, video: { currentTime: 10, playbackRate: 1.5 }, navigator: {},
-    P, normTitle: s => s.toLowerCase(),
-    fetch: (_url, { body }) => { const h = JSON.parse(body); assert.deepEqual([h.ep_name, h.position, h.playback_rate], ['01', 10, 1.5]); saved.push(h.vod_pic); return Promise.resolve(); }
+    window: { ...window, tvbSendHistory: body => { const h = JSON.parse(body); assert.deepEqual([h.ep_name, h.position, h.playback_rate], ['01', 10, 1.5]); saved.push(h.vod_pic); } },
+    $: () => info, q: {}, video: { currentTime: 10, playbackRate: 1.5 }, toast() {},
+    P, normTitle: s => s.toLowerCase()
   });
   Object.assign(P, { ei: 1, lines: [{ flag: 'main', eps: [{ name: '01' }, { name: '02' }] }] });
   save(true);
@@ -511,7 +511,8 @@ test('a manual source result cannot render after leaving the detail page', async
 
 test('automatic fallback skips sequels and short lists, matches episodes, and ignores late results after exit', async () => {
   const app = readFileSync(require.resolve('../public/app.js'), 'utf8');
-  const handler = app.slice(app.indexOf('    function crossSiteSwitch('), app.indexOf('    // manual source switch panel'));
+  const handler = app.slice(app.indexOf('    function srcFind('), app.indexOf('    function dirOf(')) +
+    app.slice(app.indexOf('    function crossSiteSwitch('), app.indexOf('    // manual source switch panel'));
   for (const [position, epCount, titles, exit, expected] of [
     [120, 10, ['第08集', '花絮'], false, ['第08集', 120]],
     [120, 10, ['正片'], false, ['正片', 120]],
@@ -521,13 +522,14 @@ test('automatic fallback skips sequels and short lists, matches episodes, and ig
   ]) {
     const sequel = { vod_id: '3', vod_name: 'Title 2' };
     const P = { repo: '1', site: 'a', vod: { vod_name: 'Title' }, lines: [{ eps: Array(epCount).fill({}) }], li: 0, ei: 7, tried: {},
-      cands: [{ site: 'c', v: sequel }, { site: 'b', v: { vod_id: '2', vod_name: ' Title ' } }] };
+      srcs: [{ site: 'c', v: sequel }, { site: 'b', v: { vod_id: '2', vod_name: ' Title ' } }] };
     const { window } = playerPage();
     let found, resolve, closed = false, started;
     runInNewContext(handler + '\ncrossSiteSwitch(position, "failed")', {
       P, window, position, state: { siteMap: {} }, normTitle: s => String(s || '').toLowerCase().replace(/\s+/g, ''),
       epMatch: (eps, _name, idx) => Math.min(idx || 0, eps.length - 1),
       curEpName: () => '08', toast() {}, msg() {},
+      $: () => ({ classList: { add() {}, remove() {} } }), siteName: s => s, renderSrcs() {},
       streamSearch: (_name, result) => { found = () => result({ site: 'c', list: [sequel] }); return { close() { closed = true; } }; },
       loadDetail: site => { assert.equal(site, 'b'); return new Promise(yes => { resolve = yes; }); },
       renderInfo() {}, renderLines() {}, favState() {},

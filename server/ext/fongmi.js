@@ -145,14 +145,22 @@ async function sendHistory(device, cfg, force) {
 async function receiveHistory(targets, cfg, force) {
   const repoId = repoFor(cfg), uid = syncUser();
   const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
-  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening,playback_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=COALESCE(NULLIF(excluded.vod_pic,''),history.vod_pic),flag=excluded.flag,ep_index=excluded.ep_index,
     ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,opening=excluded.opening`);
   const sec = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n / 1000 : 0; }; // C.TIME_UNSET -> 0
   let n = 0;
   db.exec('BEGIN');
   try {
-    if (force) db.prepare('DELETE FROM history WHERE user_id=? AND site LIKE ?').run(uid, repoId + '|%');
+    // FongMi rows carry no playback rate or episode index: keep ours across a forced replace.
+    const before = new Map();
+    if (force) {
+      for (const r of db.prepare('SELECT site,vod_id,vod_name,ep_name,ep_index,playback_rate FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated').all(uid, repoId + '|%')) {
+        before.set(r.site + SYMBOL + r.vod_id, r);
+        if (r.vod_name) before.set(r.vod_name, r);
+      }
+      db.prepare('DELETE FROM history WHERE user_id=? AND site LIKE ?').run(uid, repoId + '|%');
+    }
     for (const h of targets) {
       if (!h || typeof h !== 'object') continue;
       const [siteKey, vodId] = String(h.key || '').split(SYMBOL);
@@ -162,7 +170,8 @@ async function receiveHistory(targets, cfg, force) {
       const cur = get.get(uid, site, vodId);
       if (cur && cur.updated >= created) continue;
       const opening = h.opening === -1 ? -1 : Number.isSafeInteger(h.opening) && h.opening >= 0 ? h.opening / 1000 : null;
-      put.run(uid, site, vodId, String(h.vodName || ''), String(h.vodPic || ''), String(h.vodFlag || ''), 0, String(h.vodRemarks || ''), sec(h.position), sec(h.duration), created, opening);
+      const name = String(h.vodName || ''), ep = String(h.vodRemarks || ''), old = before.get(site + SYMBOL + vodId) || before.get(name);
+      put.run(uid, site, vodId, name, String(h.vodPic || ''), String(h.vodFlag || ''), old?.ep_name === ep ? old.ep_index : 0, ep, sec(h.position), sec(h.duration), created, opening, old?.playback_rate ?? null);
       n++;
     }
     db.exec('COMMIT');

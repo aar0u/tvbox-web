@@ -70,7 +70,7 @@
   }
   function vodCard(v, site, siteName) {
     return '<div class="vod" tabindex="0" data-site="' + esc(site) + '" data-id="' + esc(v.vod_id) + '" data-name="' + esc(v.vod_name) + '" data-pic="' + esc(v.vod_pic) + '">' +
-      '<div class="pic">' + img(v.vod_pic) + (siteName ? '<span class="site">' + esc(siteName) + '</span>' : '') + (v.vod_remarks ? '<span class="rm">' + esc(v.vod_remarks) + '</span>' : '') + '</div>' +
+      '<div class="pic">' + img(v.vod_pic) + (siteName ? '<span class="site">' + esc(siteName) + '</span>' : '') + (v.vod_score && Number(v.vod_score) !== 0 ? '<span class="rt">' + esc(v.vod_score) + '</span>' : '') + (v.vod_remarks ? '<span class="rm">' + esc(v.vod_remarks) + '</span>' : '') + '</div>' +
       '<div class="nm">' + esc(v.vod_name) + '</div></div>';
   }
   function bindCards(root, repo) {
@@ -658,9 +658,9 @@
         return (b === cur) - (a === cur) || ((b.ok === true) - (a.ok === true)) || ((a.ok === false) - (b.ok === false)) || ((b.dir || 0) - (a.dir || 0)) || (srcTier(b.q) - srcTier(a.q)) || ((a.ms || 9e9) - (b.ms || 9e9));
       });
       box.innerHTML = list.map(function (c) {
-        var i = P.srcs.indexOf(c), on = c === cur, st = c.ok === false ? '<span class="sd bad">不可用</span>' : c.ok ? '<span class="sd d' + (c.dir || 0) + '"' + (c.dir !== 2 && proxyMap()[c.site] ? ' title="之前直连失败，20 分钟内走中转；点击这一行重试直连"' : '') + '>' + c.net + '</span>' : '<span class="sd">' + (c.busy ? '检测中…' : '未检测') + '</span>';
+        var i = P.srcs.indexOf(c), on = c === cur, st = c.trying ? '<span class="sd">切换中…</span>' : c.ok === false ? '<span class="sd bad">不可用</span>' : c.ok ? '<span class="sd d' + (c.dir || 0) + '"' + (c.dir !== 2 && proxyMap()[c.site] ? ' title="之前直连失败，20 分钟内走中转；点击这一行重试直连"' : '') + '>' + c.net + '</span>' : '<span class="sd">' + (c.busy ? '检测中…' : '未检测') + '</span>';
         var sp = on && c.bw ? fmtBw(c.bw) : c.ms ? c.ms + 'ms' : '';
-        return '<div class="src' + (on ? ' on' : '') + (c.ok === false ? ' bad' : '') + '" data-i="' + i + '" title="' + esc(c.v.vod_name + (c.v.vod_remarks ? ' · ' + c.v.vod_remarks : '')) + '"><b>' + esc(c.siteName) + '</b>' +
+        return '<div class="src' + (on ? ' on' : '') + (c.ok === false ? ' bad' : '') + (c.trying ? ' trying' : '') + '" data-i="' + i + '" title="' + esc(c.v.vod_name + (c.v.vod_remarks ? ' · ' + c.v.vod_remarks : '')) + '"><b>' + esc(c.siteName) + '</b>' +
           (c.q ? '<em class="lr ' + resCls(c.q) + '">' + resLabel(c.q) + '</em>' : '<em class="lr none">—</em>') + '<span class="sp" title="' + (on && c.bw ? '当前下载速度' : '站点平均响应时间') + '">' + sp + '</span>' + st + '</div>';
       }).join('') || '<div class="muted">查找中…</div>';
       var n = list.filter(function (c) { return c.ok; }).length; $('#srcsInfo').textContent = (list.length ? n + '/' + list.length + ' 可用' : '') + (P.srcSearching ? ' · 搜索中…' : P.srcNote || ''); $('#bSwN').textContent = list.length > 1 ? list.length : '';
@@ -758,9 +758,11 @@
       var now = Date.now(); if (!force && now - P.saveT < 10000) return; P.saveT = now;
       var poster = media.site === P.repo + '|' + P.site && media.id === P.id && window.tvbHistoryPoster && window.tvbHistoryPoster($('#info'));
       var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: poster || '', flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: video.playbackRate });
+      if (window.tvbSendHistory) return window.tvbSendHistory(body, force, toast);
       if (force && navigator.sendBeacon) { try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { } }
       fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { });
     }
+    window.tvbFlushHistory = function () { return saveHistory(true); };
     var onHide = function () { if (document.visibilityState === 'hidden') saveHistory(true); };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onHide);
@@ -909,7 +911,7 @@
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
-        $('#lineInfo').textContent = modeName(src) + ' · ' + src.ms + 'ms';
+        $('#lineInfo').textContent = siteName(P.site) + ' · ' + modeName(src) + ' · ' + src.ms + 'ms';
         attach(src, startAt, token, original, resumeRetry);
       }).catch(function (e) { if (token === P.playToken) onFail(e.message, startAt || 0); });
     }
@@ -947,7 +949,10 @@
       var name = P.dbName || P.vod.vod_name, nt = normTitle(name), year = String(P.dbYear || P.vod.vod_year || '').slice(0, 4), epCount = P.lines[P.li].eps.length, epName = history ? history.ep_name : curEpName(), epIdx = history ? history.ep_index : P.ei;
       toast('本站全部线路失败，正在其他站点搜索「' + name + '」…', 4000);
       msg('换源中…');
-      var cands = (P.cands || []).filter(function (c) { return !!nt && normTitle(c.v.vod_name) === nt && !(c.site === P.site && String(c.v.vod_id) === String(P.id)); }), done = false, busy = false; P.cands = null;
+      // candidates are the panel's own rows (P.srcs), so it shows which one is being tried
+      var cands = P.srcs, done = false, busy = false, tried = [], from = srcCur();
+      function settle(c, ok) { c.trying = c.busy = false; c.ok = ok; renderSrcs(); }
+      $('#srcPop').classList.remove('hidden'); $('#bSwitch').classList.add('on');
       function score(v) {
         var s = 0; if (!!nt && normTitle(v.vod_name) === nt) s += 100; else return -1;
         if (year && String(v.vod_year || '').slice(0, 4) === year) s += 20;
@@ -956,20 +961,22 @@
       var es = streamSearch(name, function (r) {
         (r.list || []).forEach(function (v) {
           var sc = score(v); if (sc < 0) return;
-          if (r.site === P.site && String(v.vod_id) === String(P.id)) return;
-          cands.push({ site: r.site, siteName: r.siteName, v: v, s: sc - (state.siteMap[r.site] ? state.siteMap[r.site].score / 1000 : 0) });
+          if (!srcFind(r.site, v.vod_id)) cands.push({ site: r.site, siteName: r.siteName, v: v, s: sc - (state.siteMap[r.site] ? state.siteMap[r.site].score / 1000 : 0), sms: r.ms });
         });
         cands.sort(function (a, b) { return b.s - a.s; });
-        pump();
+        renderSrcs(); pump();
       }, function () { done = true; pump(); }, P.repo);
+      renderSrcs(); pump();
       function pump() {
         if (P.destroyed || token !== P.playToken) { es.close(); return; }
         if (busy) return;
-        var c = cands.shift();
+        // known-good first, known-bad last
+        var c = cands.filter(function (x) { return x !== from && tried.indexOf(x) < 0 && normTitle(x.v.vod_name) === nt; })
+          .sort(function (a, b) { return (b.ok === true) - (a.ok === true) || (a.ok === false) - (b.ok === false); })[0];
         if (!c) { if (done) { P.switching = false; msg('所有来源均播放失败：' + why); toast('换源失败，可手动选择线路或稍后重试', 5000); } return; }
-        busy = true;
-        loadDetail(c.site, c.v.vod_id).then(function (d) {
-          if (P.destroyed || token !== P.playToken) { es.close(); return; }
+        busy = true; tried.push(c); c.trying = c.busy = true; c.ok = undefined; renderSrcs();
+        (c.d ? Promise.resolve(c.d) : loadDetail(c.site, c.v.vod_id)).then(function (d) {
+          if (P.destroyed || token !== P.playToken) { es.close(); settle(c); return; }
           // prefer similar episode count
           var lines = d.lines.filter(function (l) { return !P.tried[c.site + '|' + c.v.vod_id + '|' + l.flag]; });
           if (!lines.length) throw new Error('no lines');
@@ -979,10 +986,11 @@
           P.site = c.site; P.id = String(c.v.vod_id); P.vod = d.vod; P.lines = d.lines;
           P.li = d.lines.indexOf(lines[found ? found.li : 0]); P.ei = found ? found.ei : 0;
           P.switching = false;
+          c.d = d; settle(c);
           toast('已切换到「' + c.siteName + '」继续播放');
           renderInfo(); renderLines(); favState();
           playCurrent(found ? pos : 0);
-        }).catch(function () { busy = false; pump(); });
+        }).catch(function () { busy = false; settle(c, false); pump(); });
       }
     }
 
@@ -1130,6 +1138,7 @@
     cleanup = function () {
       P.destroyed = true; document.body.classList.remove('watching'); if (P.afStop) P.afStop(); saveHistory(true); destroyEngine();
       document.removeEventListener('keydown', onKey, true); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onHide);
+      window.tvbFlushHistory = null;
     };
   }
 
@@ -1143,6 +1152,7 @@
   }
   var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   window.addEventListener('hashchange', function () {
+    if (window.tvbHoldPage && window.tvbHoldPage(arguments[0])) return;
     if (document.startViewTransition && !reduceMotion && !document.hidden) {
       try { document.startViewTransition(function () { route(); }); return; } catch (e) { }
     }
