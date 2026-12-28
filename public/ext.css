@@ -1,19 +1,35 @@
 /* Native arrows overlap these pills. */
-#repoSel,.pbtns select,.bar select,#searchForm select{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
+.pbtns select,.bar select,#top .ext-dd>button,#app .ext-dd>button{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
   background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
 .pbtns select{padding-block:6px;padding-left:14px;font-size:13px;font-weight:500;color:#fff;background-color:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
 .pbtns select:hover{background-color:var(--glass2)}
 .pbtns select:not(:focus){border-color:var(--glass-bd);box-shadow:var(--hl)}
+/* Our dropdowns. The ids outrank the upstream button rules, notably inside the search box. */
+.ext-dd{position:relative;flex:none;display:flex}
+#top .ext-dd>button,#app .ext-dd>button{display:block;height:39px;padding:0 28px 0 14px;font-size:13px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px}
+/* Upstream sweeps a shine across every hovered button. */
+.ext-dd button:not(.arr):after{content:none}
 /* Search scope: the left cap of the header search box. */
-/* field-sizing: as wide as the chosen option; a native select is otherwise as wide as the longest site name. */
-#searchForm select{field-sizing:content;flex:none;max-width:108px;height:39px;padding:0 28px 0 14px;font-size:13px;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px 0 0 999px;border-right:0}
-#searchForm select+input{border-radius:0}
-@supports not (field-sizing:content){#searchForm select{width:80px}}
+#searchForm .ext-scope>button{width:auto;max-width:108px;border-radius:999px 0 0 999px;border-right:0}
+#searchForm .ext-scope+input{border-radius:0}
+/* app.js's selects stay in the page, out of sight, under our pickers; the config one is hidden with its label. */
+.ext-native{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;border:0;opacity:0;pointer-events:none}
+.bar>.ext-dd>button{max-width:260px}
+.ext-dd-list{position:absolute;top:calc(100% + 6px);z-index:30;display:grid;max-height:70vh;overflow-y:auto;padding:6px;background:rgba(22,24,31,.97);border:1px solid var(--line);border-radius:14px;box-shadow:var(--hl),0 24px 50px rgba(0,0,0,.5)}
+#top .ext-dd-list>*,#app .ext-dd-list>*{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-width:0;height:auto;width:auto;margin:0;padding:7px 8px;font-size:13px;font-weight:400;line-height:18px;text-align:left;color:var(--tx);background:none;border:0;border-radius:8px;box-shadow:none;cursor:pointer}
+#top .ext-dd-list>*:hover,#app .ext-dd-list>*:hover{background:var(--glass2)}
+#top .ext-dd-list>[aria-current=true],#app .ext-dd-list>[aria-current=true]{background:var(--grad)}
+.ext-dd-list span,.ext-dd-list>button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top .ext-dd-list>button,#app .ext-dd-list>button{display:block}
+/* 全部 takes its own row */
+.ext-scope .ext-dd-list>label:first-child{grid-column:1/-1}
+/* the upstream search input rules would stretch the boxes */
+#searchForm .ext-dd-list input{flex:none;width:16px;height:16px;margin:0;padding:0;accent-color:var(--ac)}
 /* A fixed width: growing on focus pulled the scope picker and its list apart. */
 #searchForm{transition:none}
 @media(min-width:761px){#searchForm,#searchForm:focus-within{min-width:200px;max-width:280px}}
-#searchForm select+input:focus{box-shadow:var(--hl);border-color:var(--ac)}
+#searchForm .ext-scope+input:focus{box-shadow:var(--hl);border-color:var(--ac)}
 /* Chips (line and category tabs, episode tiles) sit in scrolling boxes, which clip whatever is drawn outside them. So
    every state is drawn inside the chip: hover lights it, selected fills it, keyboard focus rings it. */
 .tab:hover:not(:active),.ep:hover:not(:active){transform:none}
@@ -37,29 +53,27 @@
 #navLinks a[data-k]{position:relative}
 /* 14px below the middle and 22px wide, as upstream draws it (.ind) under a two-character tab. */
 #navLinks a[data-k].on::after,#navLinks a[data-k]:hover::after,#topCats a:not(.on):hover::after{content:"";display:block;position:absolute;left:calc(50% - var(--line-w,22px) / 2);right:auto;width:var(--line-w,22px);bottom:calc(50% - 14px);height:3px;border-radius:3px;background:var(--grad);box-shadow:0 0 10px rgba(255,61,104,.8)}
-/* 配置 shows the sites of the picked config, so the two are one control. */
-.ext-source{position:relative;display:flex;align-items:center;height:39px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl)}
-#navLinks .ext-source>a.ext-sites{padding:0 18px;font-size:13px;line-height:22px;border-radius:0;border-right:1px solid var(--glass-bd)}
-/* A fixed width, so the header does not shift when names load or change; a light glides across the whole control until then. */
-.ext-source>.pref>#repoSel{width:100px;height:37px;padding:0 28px 0 14px;font-size:13px;color:var(--tx);background-color:transparent;border:0;border-radius:999px;box-shadow:none}
-.pref:not(.ext-ready)>#repoSel:empty{background-image:none;pointer-events:none}
-.ext-source:has(>.pref:not(.ext-ready)>#repoSel:empty)::after{content:"";position:absolute;inset:0;border-radius:999px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent) 0/35% 100% no-repeat;animation:ext-glide 1.8s ease-in-out infinite alternate}
+/* The config picker has a fixed width, so the header does not shift when names load or change; a light glides across
+   it until then. */
+#navLinks>.ext-dd>button{width:100px}
+#navLinks>.pref:not(.ext-ready):has(>#repoSel:empty)+.ext-dd>button{pointer-events:none;background-image:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);background-position:0 0;background-size:35% 100%;animation:ext-glide 1.8s ease-in-out infinite alternate}
 @keyframes ext-glide{from{background-position:-12% 0}to{background-position:112% 0}}
 /* Mid widths: keep the category tabs and the search box usable. */
 @media(min-width:761px) and (max-width:1100px){
   #topCats a{padding-inline:8px}
   #top{--line-w:18px} /* the narrower tabs get a shorter upstream underline */
-  .ext-source>.pref>#repoSel{width:100px}
-  #searchForm select{max-width:80px}
+  #searchForm .ext-scope>button{max-width:80px}
 }
 @media(max-width:760px){
-  #searchForm select{max-width:76px;height:36px;padding:0 22px 0 10px;font-size:12px;background-position:right 8px center}
+  #searchForm .ext-scope>button{max-width:76px;height:36px;padding:0 22px 0 10px;font-size:12px;background-position:right 8px center}
   /* capped and set right, to leave air beside the logo; the basis keeps the narrower tabs off the first row */
   #searchForm{flex-basis:50%;max-width:210px;margin-left:auto}
   #topCats{flex-basis:calc(100% - 162px)}
   #topCats a{padding-inline:6px} /* fits all five on a 390px phone */
-  .ext-source{order:5;height:36px} /* the slot upstream gives the picker */
-  .ext-source>.pref>#repoSel{width:84px;height:34px;padding-left:10px;font-size:12px}
+  /* upstream hides the header links here and gives the picker the second row */
+  #navLinks>a.ext-sites{display:block;order:5;font-size:13px}
+  #navLinks>.ext-dd{order:5}
+  #navLinks>.ext-dd>button{width:96px;height:34px;padding-left:10px;font-size:12px}
 }
 /* The score badge goes under the site badge, as narrow cards cannot fit both in a row. */
 .vod .site~.rt{top:32px}
@@ -138,6 +152,16 @@ body.watching #qb .qb-dot{display:none}
 #pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions){opacity:0;visibility:hidden}
 #pl:not(.ext-pointer-active)>.ext-player-time{opacity:.7}
 #pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
+
+/* Player hotkeys, listed on hover or focus; touch screens have no keyboard. */
+.ext-keys{position:relative;z-index:20;display:flex;align-items:center}
+.ext-keys>span{padding:0 4px;font-size:13px;color:var(--tx);opacity:.6;cursor:help}
+.ext-keys>span:hover,.ext-keys>span:focus-visible{opacity:1}
+.ext-keys dl{position:absolute;top:calc(100% + 6px);right:0;display:none;grid-template-columns:auto auto;gap:6px 16px;margin:0;padding:10px 14px;font-size:13px;line-height:18px;white-space:nowrap;background:rgba(22,24,31,.97);border:1px solid var(--line);border-radius:14px;box-shadow:var(--hl),0 24px 50px rgba(0,0,0,.5)}
+.ext-keys:hover dl,.ext-keys:focus-within dl{display:grid}
+.ext-keys dt{color:var(--ac)}
+.ext-keys dd{margin:0}
+@media(hover:none),(pointer:coarse){.ext-keys{display:none}}
 
 /* Linux Chrome uses the page colors for its native dropdown. */
 select{color-scheme:dark}

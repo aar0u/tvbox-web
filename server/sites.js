@@ -222,4 +222,4 @@ async function searchAll(repoId, wd, onResult, { signal, concurrency = Number(pr
   return { total: list.length, searched: alive.length, skipped: skipped.length };
 }
 
-module.exports = { runtimeUrl, runtimeToken, siteCall, searchAll, findSite, supported, isDead, speedScore, health, clearCache: () => cache.clear(), stale };
+module.exports = { runtimeUrl, runtimeToken, siteCall, searchAll, findSite, supported, isDead, speedScore, health, clearCache: () => { cache.clear(); jsHost.reload(); }, stale };

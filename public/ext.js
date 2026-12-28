@@ -448,14 +448,96 @@
     }, true);
   });
 
-  // 配置 opens the picked config's sites, so it shares a control with the picker; app.js markNav highlights it by data-k.
+  // 配置 opens the sites of the config picked beside it; app.js markNav highlights it by data-k.
   var pref = $('#navLinks .pref');
   if (pref && pref.before) {
-    var source = document.createElement('span'), a = document.createElement('a');
-    source.className = 'ext-source';
+    var a = document.createElement('a');
     a.href = '#/browse'; a.className = 'ext-sites'; a.setAttribute('data-k', 'browse'); a.textContent = '配置';
-    pref.before(source);
-    source.append(a, pref);
+    pref.before(a);
+    if ($('#repoSel')) {
+      pref.after(picker($('#repoSel'), pref.title));
+      pref.classList.add('ext-native'); // only once something stands in for it
+    }
+  }
+
+  // A button with a grid of choices under it, shared by the search scope and the config and site pickers.
+  // `closed(target)` gets the outside element that was clicked or tabbed to, if that is how it closed.
+  function dropdown(opened, closed) {
+    var host = document.createElement('span'), btn = document.createElement('button'), list = document.createElement('div');
+    host.className = 'ext-dd';
+    btn.type = 'button';
+    btn.setAttribute('aria-expanded', 'false');
+    list.className = 'ext-dd-list hidden';
+    host.append(btn, list);
+    function toggle(open, target) {
+      if (open === !list.classList.contains('hidden')) return;
+      list.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', String(open));
+      if (!open) return closed && closed(target);
+      layout();
+      if (opened) opened();
+    }
+    // the button shows only the value, so the name has to say what it picks
+    function name(text) { btn.title = text; btn.setAttribute('aria-label', text); }
+    // also called after a refill, as the list may open before its choices arrive
+    function layout() {
+      if (list.classList.contains('hidden')) return;
+      // about ten rows to a column, as many columns as the screen holds, moved left to stay on it
+      var cols = Math.max(1, Math.min(4, Math.floor((window.innerWidth - 30) / 150), Math.ceil(list.children.length / 10)));
+      list.style.gridTemplateColumns = 'repeat(' + cols + ',150px)';
+      list.style.left = '0px';
+      var box = list.getBoundingClientRect(), over = box.right - (document.documentElement.clientWidth - 8);
+      if (over > 0) list.style.left = -Math.min(over, box.left - 8) + 'px';
+    }
+    btn.onclick = function () { toggle(list.classList.contains('hidden')); };
+    document.addEventListener('click', function away(e) {
+      if (host.isConnected === false) return document.removeEventListener('click', away); // app.js rebuilt the page
+      if (!host.contains(e.target)) toggle(false, e.target);
+    });
+    // No page hotkeys while the picker has focus or its list is open, as app.js only exempts native selects. Window
+    // capture runs before its document listeners.
+    window.addEventListener('keydown', function keys(e) {
+      if (host.isConnected === false) return window.removeEventListener('keydown', keys, true);
+      if (!host.contains(e.target) && list.classList.contains('hidden')) return;
+      e.stopPropagation();
+      if (e.key === 'Escape') { toggle(false); btn.focus(); }
+      // Not focusout: that fires on mousedown, and the click handler above already covers the pointer.
+      if (e.key === 'Tab') setTimeout(function () { if (!host.contains(document.activeElement)) toggle(false, document.activeElement); });
+    }, true);
+    return { host: host, btn: btn, list: list, close: toggle.bind(null, false), name: name, layout: layout };
+  }
+
+  // Shows an app.js select in the shared style; the hidden select stays what app.js fills and reads.
+  function picker(select, hint) {
+    var dd = dropdown();
+    function show() {
+      var picked = select.options[select.selectedIndex];
+      dd.btn.textContent = picked ? picked.text : '';
+      dd.name(hint + (picked ? '：' + picked.text : ''));
+      [].forEach.call(dd.list.children, function (item) { item.setAttribute('aria-current', String(item.value === select.value)); });
+    }
+    function fill() {
+      dd.list.textContent = '';
+      [].forEach.call(select.options, function (o) {
+        var item = document.createElement('button');
+        item.type = 'button'; item.value = o.value; item.textContent = item.title = o.text; item.disabled = o.disabled;
+        item.onclick = function () {
+          dd.close(); dd.btn.focus();
+          if (select.value === item.value) return;
+          select.value = item.value;
+          select.dispatchEvent(new Event('change'));
+        };
+        dd.list.append(item);
+      });
+      show();
+      dd.layout();
+    }
+    select.tabIndex = -1;
+    select.setAttribute('aria-hidden', 'true');
+    select.addEventListener('change', show);
+    new MutationObserver(fill).observe(select, { childList: true });
+    fill();
+    return dd.host;
   }
 
   // Filter rows of the 站点 view (TVBox `filters`). The returned load(tid, request) shows the rows of category `tid` and passes the
@@ -533,47 +615,83 @@
   };
 
   // Search scope inside the header search box, so it is chosen before anything is sent; remembered per config.
+  // Any number of sites, comma-joined as /api/search takes them; none ticked searches them all.
   var scopeKey = function (repo) { return 'searchSite:' + repo; };
   window.tvbSearchSite = function (repo) { return localStorage.getItem(scopeKey(repo)) || ''; };
   function addScope(form, repoSel) {
-    var scope = document.createElement('select'), scopeRepo = '', failed = false;
-    scope.setAttribute('aria-label', '搜索范围');
-    scope.add(new Option('全部', ''));
-    form.prepend(scope);
-    scope.onchange = function () {
-      localStorage.setItem(scopeKey(scopeRepo), scope.value);
+    var scopeRepo = '', failed = false, before = '';
+    // One search when the list closes, not one per tick: sites may block a client that keeps searching.
+    var dd = dropdown(function () { before = window.tvbSearchSite(scopeRepo); }, function (target) {
+      // in the search box a new query or the submit button follows, so do not search the old one first
+      if (target && form.contains(target)) return;
+      if (window.tvbSearchSite(scopeRepo) !== before) rerun();
+    });
+    var btn = dd.btn, list = dd.list;
+    dd.host.classList.add('ext-scope');
+    form.prepend(dd.host);
+    // Enter in the search box submits with the list still open
+    form.addEventListener('submit', function () { before = window.tvbSearchSite(scopeRepo); dd.close(); });
+
+    function row(key, name) {
+      var label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span');
+      box.type = 'checkbox';
+      box.value = key;
+      text.textContent = label.title = name;
+      label.append(box, text);
+      list.append(label);
+    }
+    function boxes() { return [].slice.call(list.querySelectorAll('input')); }
+    function ticked() { return boxes().filter(function (b) { return b.checked && b.value; }); }
+    function show() {
+      var on = ticked();
+      boxes()[0].checked = !on.length; // 全部
+      btn.textContent = !on.length ? '全部' : on.length === 1 ? on[0].parentNode.textContent : '已选 ' + on.length;
+      dd.name('搜索范围：' + (on.length ? on.map(function (b) { return b.parentNode.textContent; }).join('、') : '全部'));
+    }
+    function fill(sites, saved) {
+      list.textContent = '';
+      row('', '全部');
+      sites.forEach(function (s) { row(s.key, s.name); });
+      var keys = saved.split(',');
+      boxes().forEach(function (b) { b.checked = !!b.value && keys.indexOf(b.value) >= 0; });
+      show();
+      dd.layout();
+    }
+    function save() { localStorage.setItem(scopeKey(scopeRepo), ticked().map(function (b) { return b.value; }).join(',')); }
+    function rerun() {
       if (/^#\/search/.test(location.hash)) window.dispatchEvent(new Event('hashchange')); // app.js reruns the search
+    }
+    list.onchange = function (e) {
+      if (!e.target.value) boxes().forEach(function (b) { b.checked = false; });
+      show();
+      save();
     };
+
     function loadScope() {
       var repo = repoSel.value;
       if (!repo || (repo === scopeRepo && !failed)) return;
       var switched = !!scopeRepo && repo !== scopeRepo;
       scopeRepo = repo;
       failed = false;
-      scope.length = 1;
+      fill([], '');
       fetch('/api/sites?repo=' + encodeURIComponent(repo), { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
         if (repo !== scopeRepo) return;
-        // a native list pads only its left side; the trailing em space balances it without widening 全部
-        j.sites.forEach(function (s) { if (s.supported && s.searchable !== 0) scope.add(new Option(s.name + '\u3000', s.key)); });
-        scope.value = window.tvbSearchSite(repo);
-        var gone = scope.selectedIndex < 0; // the remembered site left the config
-        if (gone) scope.value = '';
-        if (gone || switched) scope.onchange(); // a search still showing the previous config's results reruns
+        var saved = window.tvbSearchSite(repo);
+        fill(j.sites.filter(function (s) { return s.supported && s.searchable !== 0; }), saved);
+        save(); // drops remembered sites that left the config
+        // a search still showing the previous config's or a gone site's results reruns
+        if (switched || window.tvbSearchSite(repo) !== saved) rerun();
       }).catch(function () {
         if (repo !== scopeRepo) return;
         failed = true;
-        // searches still use the remembered site, so show it by key rather than 全部
-        var key = window.tvbSearchSite(repo);
-        if (!key) return;
-        scope.add(new Option(key, key));
-        scope.value = key;
+        // searches still use the remembered sites, so show them by key rather than 全部
+        var saved = window.tvbSearchSite(repo);
+        fill(saved ? saved.split(',').map(function (k) { return { key: k, name: k }; }) : [], saved);
       });
     }
     repoSel.addEventListener('change', loadScope);
-    new MutationObserver(function () {
-      [].forEach.call(repoSel.options, function (o) { o.text += '\u3000'; }); // same list balance as the scope picker
-      loadScope();
-    }).observe(repoSel, { childList: true });
+    new MutationObserver(loadScope).observe(repoSel, { childList: true });
+    fill([], '');
     loadScope();
   }
   var searchForm = $('#searchForm'), repoSelect = $('#repoSel');
@@ -793,10 +911,21 @@
     var exit = $('.ext-web-fs .ext-web-fs-btn');
     if (exit) { e.preventDefault(); exit.click(); }
   });
+  // Player hotkeys beside app.js's own (space, arrows, f): n next episode, w web fullscreen, c close to the home page.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'n' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     var next = $('#bNext'), a = document.activeElement;
-    if (next && (a.id === 'bRate' || !/INPUT|TEXTAREA|SELECT/.test(a.tagName))) next.click();
+    if (!next || (a.id !== 'bRate' && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) return;
+    if (e.key === 'n') next.click();
+    else if (e.key === 'c') location.hash = '#/home';
+    else if (e.key === 'w') {
+      var web = $('.ext-web-fs-btn');
+      if (!web) return;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) return web.click();
+      // only after the player has handled leaving fullscreen, or it would undo the web fullscreen look
+      document.addEventListener(document.exitFullscreen ? 'fullscreenchange' : 'webkitfullscreenchange', function () { web.click(); }, { once: true });
+      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    }
   });
   function playerActivity(player) {
     var idle, hasCursor = false, touching = false;
@@ -870,6 +999,12 @@
         focusPlayer();
       };
       fullscreen.after(button);
+      var keys = document.createElement('span');
+      keys.className = 'ext-keys';
+      keys.innerHTML = '<span tabindex="0" role="note" aria-label="快捷键">?</span><dl>' +
+        [['空格', '暂停'], ['← →', '快退/快进'], ['f', '全屏'], ['w', '网页全屏'], ['n', '下一集'], ['c', '关闭播放']]
+          .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
+      fullscreen.parentElement.append(keys);
       var actions = document.createElement('div');
       actions.className = 'ext-fs-actions';
       actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button><button type="button">退出全屏</button>';
@@ -897,7 +1032,13 @@
     if (fsNext) fsNext.hidden = !ep || !$('#eps .ep[data-i="' + (Number(ep.getAttribute('data-i')) + 1) + '"]');
   }
   new MutationObserver(function () { pollHistory(true); }).observe($('#app'), { childList: true });
-  new MutationObserver(function () { markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  function wrapSitePicker() {
+    var select = $('#siteSel');
+    if (!select || select.classList.contains('ext-native')) return;
+    select.classList.add('ext-native');
+    select.after(picker(select, '站点'));
+  }
+  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
   // Admin items in the ☰ menu.
@@ -965,6 +1106,9 @@
   }
   setInterval(pollHistory, 10000);
   document.addEventListener('visibilitychange', pollHistory);
+  // Esc closes the ☰ menu, as it does our dropdowns.
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#menu')?.classList?.add('hidden'); });
+
 
   // Re-fetches the selected config (same as the admin page's 刷新), then reloads so sites and views use it.
   function refreshConfig() {

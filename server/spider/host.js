@@ -100,4 +100,10 @@ function call(siteId, site, method, args, timeoutMs = 15000) {
 
 function stats() { return workers.map((w, i) => ({ i, alive: !!w, pending: w ? w.pending.size : 0 })); }
 
-module.exports = { call, stats };
+// Workers keep a loaded script for life. Retired ones finish their calls, then the idle timer ends them.
+function reload() {
+  srcCache.clear();
+  workers.forEach((st, i) => { if (st) { st.lastUse = 0; workers[i] = null; } });
+}
+
+module.exports = { call, stats, reload };

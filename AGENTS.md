@@ -51,7 +51,7 @@ The config in use is not always the one in the top-right dropdown:
 |---|---|
 | `server/index.js`, `server/play.js` | Register extension routes; first-boot source defaults; history/playback fields; poster retries; send ordinary HLS playlists through `/px/m` and filter on opt-in, including external players without a session; let the browser fetch segments when a source declares only a User-Agent or the CDN refuses the server; keep local replacement clip URLs; local JAR URL routing; hand `drm` play results to `server/ext/drm.js`; `AUTH=off` login bypass. |
 | `public/admin.html` | Hide logout, users and password controls when `AUTH=off`. |
-| `server/config.js`, `server/sites.js`, `server/spider/worker.js`, `server/spider/host.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API, binary request bodies and proxy framing. |
+| `server/config.js`, `server/sites.js`, `server/spider/worker.js`, `server/spider/host.js` | Config decode order; FongMi runtime and stale-source handling; current CatVod JS API, binary request bodies and proxy framing; a config refresh retires JS spider workers so updated scripts load. |
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
