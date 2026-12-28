@@ -460,7 +460,7 @@
     }
   }
 
-  // A button with a grid of choices under it, shared by the search scope and the config and site pickers.
+  // A button with a grid of choices under it, shared by the search scope and the config, site and speed pickers.
   // `closed(target)` gets the outside element that was clicked or tabbed to, if that is how it closed.
   function dropdown(opened, closed) {
     var host = document.createElement('span'), btn = document.createElement('button'), list = document.createElement('div');
@@ -478,7 +478,10 @@
       if (opened) opened();
     }
     // the button shows only the value, so the name has to say what it picks
-    function name(text) { btn.title = text; btn.setAttribute('aria-label', text); }
+    function name(text) {
+      btn.setAttribute('data-tip', text);
+      btn.setAttribute('aria-label', text);
+    }
     // also called after a refill, as the list may open before its choices arrive
     function layout() {
       if (list.classList.contains('hidden')) return;
@@ -499,10 +502,13 @@
     window.addEventListener('keydown', function keys(e) {
       if (host.isConnected === false) return window.removeEventListener('keydown', keys, true);
       if (!host.contains(e.target) && list.classList.contains('hidden')) return;
+      // arrows are how a TV remote moves on; app.js's navigation covers .pbtns, so also the speed list
+      var pass = /^Arrow/.test(e.key) && (list.classList.contains('hidden') || host.closest('.pbtns'));
+      // Not focusout: that fires on mousedown, and the click handler above already covers the pointer.
+      if (pass || e.key === 'Tab') setTimeout(function () { if (!host.contains(document.activeElement)) toggle(false, document.activeElement); });
+      if (pass) return;
       e.stopPropagation();
       if (e.key === 'Escape') { toggle(false); btn.focus(); }
-      // Not focusout: that fires on mousedown, and the click handler above already covers the pointer.
-      if (e.key === 'Tab') setTimeout(function () { if (!host.contains(document.activeElement)) toggle(false, document.activeElement); });
     }, true);
     return { host: host, btn: btn, list: list, close: toggle.bind(null, false), name: name, layout: layout };
   }
@@ -520,9 +526,12 @@
       dd.list.textContent = '';
       [].forEach.call(select.options, function (o) {
         var item = document.createElement('button');
-        item.type = 'button'; item.value = o.value; item.textContent = item.title = o.text; item.disabled = o.disabled;
-        item.onclick = function () {
-          dd.close(); dd.btn.focus();
+        item.type = 'button'; item.value = o.value; item.textContent = o.text; item.disabled = o.disabled;
+        item.setAttribute?.('data-tip', o.text);
+        item.onclick = function (e) {
+          dd.close();
+          // a focused picker swallows the player hotkeys, so only a keyboard pick keeps focus
+          if (e.detail) item.blur(); else dd.btn.focus();
           if (select.value === item.value) return;
           select.value = item.value;
           select.dispatchEvent(new Event('change'));
@@ -535,6 +544,7 @@
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
     select.addEventListener('change', show);
+    select.extShow = show; // for a value set by code, which fires no change
     new MutationObserver(fill).observe(select, { childList: true });
     fill();
     return dd.host;
@@ -636,7 +646,8 @@
       var label = document.createElement('label'), box = document.createElement('input'), text = document.createElement('span');
       box.type = 'checkbox';
       box.value = key;
-      text.textContent = label.title = name;
+      text.textContent = name;
+      label.setAttribute?.('data-tip', name);
       label.append(box, text);
       list.append(label);
     }
@@ -737,6 +748,8 @@
   window.addEventListener('pagehide', function () { closing = true; });
   window.addEventListener('pageshow', function () { closing = false; });
   window.tvbSendHistory = function (body, force, toast) {
+    var marks = skipState().set;
+    if (Object.keys(marks).length) body = JSON.stringify(Object.assign(JSON.parse(body), marks));
     // a hidden or closing page cannot read the answer; the beacon is the sturdier send there
     if (force && (closing || document.visibilityState === 'hidden') && navigator.sendBeacon) {
       try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { }
@@ -848,7 +861,7 @@
     if (e.target.id !== 'vd') return;
     syncPlayerTime();
     var rate = $('#bRate');
-    if (rate) try { e.target.playbackRate = Number(rate.value); } catch (_) { rate.value = String(e.target.playbackRate); }
+    if (rate) try { e.target.playbackRate = Number(rate.value); } catch (_) { window.tvbSetRatePicker(e.target.playbackRate); }
   }, true);
   function episodeNumber(name) {
     var text = name.replace(/\[.*?\]|\(.*?\)/g, '').replace(/\b(?:19|20)\d{2}\b/g, '')
@@ -897,15 +910,121 @@
     return history.duration > 0 && pos >= history.duration - 8 ? 0 : pos;
   };
   window.tvbStartPosition = function (position, history, source) {
-    var opening = history && history.opening;
+    skipState().history = history;
+    var opening = skipValue('opening');
+    showSkips();
     return Math.max(0, source.resumePosition ?? position ?? 0, opening >= 0 && opening != null ? opening : source.autoOpening || 0);
   };
+
+  // Intro and credits marks of the title on this player page, FongMi's fields in seconds: opening is a position, ending
+  // a length before the end, -1 follows the source. `set` holds what the viewer changed here and goes with each save.
+  var skip = { set: {} };
+  function skipState() {
+    var video = $('#vd');
+    if (skip.video !== video) skip = { video: video, set: {} }; // another page, maybe another title
+    return skip;
+  }
+  function skipValue(key) { var s = skipState(); return s.set[key] ?? s.history?.[key]; }
+  var skipNames = { opening: '片头', ending: '片尾' };
+  function showSkips() {
+    [].forEach.call(document.querySelectorAll('.ext-skip'), function (button) {
+      var key = button.getAttribute('data-skip'), value = skipValue(key), set = value > 0;
+      var text = set ? Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2, '0') : skipNames[key];
+      if (button.textContent !== text) button.textContent = text; // the #app observer would see a rewrite
+      // a bare time does not say which mark it is, so the title does
+      var tip = set ? skipNames[key] + ' ' + text + '，点击取消' : key === 'opening' ? '把当前位置设为片头结束处' : '把当前位置设为片尾开始处';
+      button.setAttribute('data-tip', tip);
+      button.setAttribute('aria-label', set ? tip : skipNames[key]);
+      button.classList?.toggle('ext-set', set);
+    });
+  }
+  function toggleSkip(key) {
+    var s = skipState(), video = s.video;
+    if (skipValue(key) > 0) {
+      s.set[key] = -1;
+      note('已取消' + skipNames[key], 2000, $('.ext-osd'));
+    } else {
+      var length = video.duration, mark = key === 'opening' ? video.currentTime : length - video.currentTime;
+      // FongMi's limits, so a press in the middle of an episode does not count
+      var limit = length < 900 ? 180 : length < 1800 ? 360 : 600;
+      if (!(video.currentTime > 0 && isFinite(length) && mark > 0 && mark <= limit))
+        return note('只能在' + (key === 'opening' ? '开头' : '结尾') + ' ' + limit / 60 + ' 分钟内设置' + skipNames[key], 3000, $('.ext-osd'));
+      s.set[key] = mark;
+    }
+    s.last = Infinity; // setting 片尾 must not end the episode under the viewer's finger
+    showSkips();
+    window.tvbFlushHistory?.();
+  }
+  // Play on to the next episode where the credits start; seeking or resuming into them does not.
+  document.addEventListener('timeupdate', function (e) {
+    var video = e.target;
+    if (video.id !== 'vd') return;
+    var s = skipState(), last = s.last, now = s.last = video.currentTime, ending = skipValue('ending');
+    var start = video.duration - ending;
+    if (ending > 0 && !video.paused && !video.seeking && last < start && now >= start) $('#bNext').click();
+  }, true);
+  document.addEventListener('seeking', function (e) { if (e.target.id === 'vd') skipState().last = Infinity; }, true);
+  function skipButton(key) {
+    var button = document.createElement('button');
+    button.type = 'button'; button.className = 'ext-skip'; button.setAttribute('data-skip', key);
+    button.onclick = function () { toggleSkip(key); };
+    return button;
+  }
+  // The tip of whichever [data-tip] element the mouse or the keyboard is on.
+  var tipBox;
+  // none over an open list, and a list entry only needs one when its text is cut off
+  function tipText(el) {
+    if (!el || el.getAttribute('aria-expanded') === 'true') return '';
+    var cut = el.closest('.ext-dd-list') && (el.querySelector('span') || el);
+    return cut && cut.scrollWidth <= cut.clientWidth ? '' : el.getAttribute('data-tip');
+  }
+  function showTip(el) {
+    var text = tipText(el);
+    if (!text) return tipBox?.classList.add('hidden');
+    if (!tipBox) { tipBox = document.createElement('div'); tipBox.className = 'ext-tip'; document.body.appendChild(tipBox); }
+    tipBox.textContent = text;
+    tipBox.classList.remove('hidden');
+    var box = el.getBoundingClientRect(), half = tipBox.offsetWidth / 2;
+    tipBox.style.left = Math.max(half + 4, Math.min(box.left + box.width / 2, document.documentElement.clientWidth - half - 4)) + 'px';
+    var below = box.top < tipBox.offsetHeight + 12; // no room above, as in the header
+    tipBox.classList.toggle('ext-below', below);
+    tipBox.style.top = (below ? box.bottom + 8 : box.top - 8) + 'px';
+  }
+  function tipped(node) { return node && node.closest ? node.closest('[data-tip]') : null; }
+  // a tap also fires pointer events, and would leave the tip up
+  document.addEventListener('pointerover', function (e) { if (e.pointerType === 'mouse') showTip(tipped(e.target)); });
+  document.addEventListener('focusin', function (e) { var el = tipped(e.target); if (el && el.matches(':focus-visible')) showTip(el); });
+  document.addEventListener('focusout', function () { showTip(null); });
+  // a click may change the text, so read it again after the button's own handler
+  document.addEventListener('pointerup', function (e) { var el = e.pointerType === 'mouse' && tipped(e.target); if (el) setTimeout(function () { showTip(el.isConnected ? el : null); }); });
+  window.addEventListener('scroll', function () { showTip(null); }, true);
+  window.addEventListener('hashchange', function () { showTip(null); });
+  // The button keeps its text as its name; CSS shows an icon instead.
+  function iconButton(button, kind, tip) {
+    if (!button.classList) return;
+    button.classList.add('ext-icon', kind);
+    button.setAttribute('aria-label', tip);
+    button.setAttribute('data-tip', tip);
+  }
+  // app.js writes 收藏's state as its text, a star first.
+  function markFav() {
+    var fav = $('#bFav');
+    if (!fav || !fav.textContent) return;
+    var on = fav.textContent.charAt(0) === '★';
+    iconButton(fav, 'ext-i-fav', on ? '取消收藏' : '收藏');
+    fav.classList.toggle('ext-faved', on);
+  }
+  // Keeps the speeds ascending; adding an option already listed moves it.
+  function placeRate(rate, option) {
+    rate.add(option, [].find.call(rate.options || [], function (o) { return Number(o.value) > Number(option.value); }) || null);
+  }
   window.tvbSetRatePicker = function (speed) {
     var rate = $('#bRate');
     if (!rate || !Number.isFinite(speed) || speed <= 0) return;
     var value = String(speed);
-    if (!rate.querySelector('option[value="' + value + '"]')) rate.add(new Option(value + 'x', value));
+    if (!rate.querySelector('option[value="' + value + '"]')) placeRate(rate, new Option(value + 'x', value));
     rate.value = value;
+    if (rate.extShow) rate.extShow();
     syncFullscreenRate();
   };
   document.addEventListener('ratechange', function (e) {
@@ -1000,8 +1119,10 @@
 
     var rate = $('#bRate');
     if (rate && !rate.querySelector('option[value="1.75"]')) {
-      rate.add(new Option('1.75x', '1.75'), rate.querySelector('option[value="2"]'));
+      placeRate(rate, new Option('1.75x', '1.75'));
     }
+    var slow = rate && rate.querySelector('option[value="0.75"]'); // app.js lists it last
+    if (slow && slow.index > 0 && Number(rate.options[slow.index - 1].value) > 0.75) placeRate(rate, slow);
     var player = $('#pl'), fullscreen = $('#bFs');
     if (player && !$('.ext-player-time', player)) {
       var time = document.createElement('span');
@@ -1019,13 +1140,25 @@
         player.classList.toggle('ext-fs', active);
         focusPlayer();
       };
-      fullscreen.after(button);
       var keys = document.createElement('span');
       keys.className = 'ext-keys';
       keys.innerHTML = '<span tabindex="0" role="note" aria-label="快捷键">?</span><dl>' +
         [['空格', '暂停'], ['← →', '快退/快进'], ['f', '全屏'], ['w', '网页全屏'], ['n', '下一集'], ['c', '关闭播放']]
           .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
-      fullscreen.parentElement.append(keys);
+      // 收藏 and the picture buttons are an icon group at the far end; moved rather than CSS-ordered so Tab follows what is seen
+      var icons = document.createElement('span'), fav = $('#bFav');
+      icons.className = 'ext-icons';
+      iconButton(button, 'ext-i-web', '网页全屏');
+      iconButton(fullscreen, 'ext-i-full', '全屏');
+      rate.classList.add('ext-native');
+      var skips = document.createElement('span');
+      skips.className = 'ext-skips'; // the pair wraps together: two bare times must stay in order
+      // the picker comes last: a dropdown has no hover shine, so it does not sit among buttons that do
+      fullscreen.parentElement.append(skips, rate, picker(rate, '播放速度'), icons);
+      skips.append(skipButton('opening'), skipButton('ending'));
+      if (fav) icons.append(fav);
+      icons.append(button, fullscreen, keys);
+      showSkips();
       var actions = document.createElement('div');
       actions.className = 'ext-fs-actions';
       actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button><button type="button">退出全屏</button>';
@@ -1084,8 +1217,11 @@
     var on = dots.findIndex(function (dot) { return dot.classList.contains('on'); });
     if (on >= 0) dots[(on + (dx < 0 ? 1 : dots.length - 1)) % dots.length].click();
   });
-  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); markFav(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
+
+  // Esc closes the ☰ menu, as it does our dropdowns.
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#menu')?.classList?.add('hidden'); });
 
   // Admin items in the ☰ menu.
   function addButton() { // rechecked when the login dialog closes: app.js logs in without a reload
@@ -1104,8 +1240,8 @@
     }).catch(function () { });
   }
 
-  function note(msg, ms) { // same look as app.js toast()
-    var d = document.createElement('div'); d.textContent = msg; $('#toast').appendChild(d);
+  function note(msg, ms, box) { // same look as app.js toast()
+    var d = document.createElement('div'); d.textContent = msg; (box || $('#toast')).appendChild(d);
     setTimeout(function () { d.remove(); }, ms || 4000);
     return d;
   }
@@ -1152,9 +1288,6 @@
   }
   setInterval(pollHistory, 10000);
   document.addEventListener('visibilitychange', pollHistory);
-  // Esc closes the ☰ menu, as it does our dropdowns.
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#menu')?.classList?.add('hidden'); });
-
 
   // Re-fetches the selected config (same as the admin page's 刷新), then reloads so sites and views use it.
   function refreshConfig() {

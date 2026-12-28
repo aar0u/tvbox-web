@@ -56,6 +56,28 @@ delete process.env.FONGMI_USER;
       db.prepare('DELETE FROM history WHERE vod_name=?').run(title);
     }
 
+    // skip marks set in the web player reach FongMi, survive saves that carry none, and come back from it
+    const mark = { site: cid + '|s', vod_id: 'marks', vod_name: 'Marks', duration: 1200 };
+    save(1, { ...mark, opening: 90, ending: 100.5 });
+    save(1, mark);
+    const marks = async () => (({ opening, ending }) => [opening, ending])((await pull(cfg)).targets.find(r => r.vodName === 'Marks'));
+    assert.deepEqual(await marks(), [90000, 100500]);
+    save(1, { ...mark, ending: -1 });
+    assert.deepEqual(await marks(), [90000, -1]);
+    await receiveHistory([{ key: 's@@@marks', vodName: 'Marks', createTime: Date.now() + 1000, opening: -1, ending: 60000 }], cfg, false);
+    assert.deepEqual(await marks(), [-1, 60000]);
+    db.prepare("DELETE FROM history WHERE vod_id='marks'").run();
+    console.log('ok skip marks round-trip');
+
+    // the speed reaches FongMi and comes back
+    save(1, { ...mark, playback_rate: 2 });
+    const sent = (await pull(cfg)).targets.find(r => r.vodName === 'Marks');
+    assert.equal(sent.speed, 2);
+    await receiveHistory([{ ...sent, speed: 1.5, createTime: sent.createTime + 1 }], cfg, false);
+    assert.equal(db.prepare("SELECT playback_rate FROM history WHERE vod_id='marks'").get().playback_rate, 1.5);
+    db.prepare("DELETE FROM history WHERE vod_id='marks'").run();
+    console.log('ok playback speed round-trip');
+
     // force + a target that throws mid-batch: the delete and the partial writes roll back together
     const boom = { key: 's@@@b', createTime: now + 1, get vodName() { throw new Error('boom'); } };
     await assert.rejects(receiveHistory([{ key: 's@@@c', createTime: now + 1 }, boom], cfg, true), /boom/);
@@ -63,15 +85,15 @@ delete process.env.FONGMI_USER;
     assert.equal(db.isTransaction ?? false, false);
     console.log('ok failing batch rolled back (force delete undone, no partial rows, no open transaction)');
 
-    // a forced replace keeps the rate and episode index, which FongMi rows do not carry
-    db.prepare("UPDATE history SET vod_name='A', ep_index=4, playback_rate=1.5 WHERE vod_id='a'").run();
-    const local = () => db.prepare('SELECT ep_index, playback_rate FROM history').all().map((r) => ({ ...r }));
+    // a forced replace keeps the episode index, which FongMi rows do not carry
+    db.prepare("UPDATE history SET vod_name='A', ep_index=4 WHERE vod_id='a'").run();
+    const local = () => db.prepare('SELECT ep_index FROM history').all().map((r) => r.ep_index);
     await receiveHistory([{ key: 's@@@a', vodName: 'A', vodRemarks: 'e1', createTime: now }], cfg, true);
-    assert.deepEqual(local(), [{ ep_index: 4, playback_rate: 1.5 }]);
+    assert.deepEqual(local(), [4]);
     await receiveHistory([{ key: 't@@@other', vodName: 'A', vodRemarks: 'e2', createTime: now }], cfg, true);
-    assert.deepEqual(local(), [{ ep_index: 0, playback_rate: 1.5 }]); // same title elsewhere, different episode
+    assert.deepEqual(local(), [0]); // same title elsewhere, different episode
     await receiveHistory([{ key: 's@@@a', vodName: 'A', vodRemarks: 'e1', createTime: now }], cfg, true);
-    console.log('ok forced replace keeps playback rate and episode index');
+    console.log('ok forced replace keeps the episode index');
 
     // non-finite createTime must not pin a row forever
     assert.equal(await receiveHistory([{ key: 's@@@d', createTime: Infinity }], cfg, false), 1);

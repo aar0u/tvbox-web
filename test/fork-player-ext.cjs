@@ -238,7 +238,10 @@ function playerPage() {
   const nodes = { '#app': {} }, listeners = {}, reports = [], posterWrites = [];
   const document = {
     title: 'TVBox Web', querySelector: s => nodes[s], querySelectorAll: () => [],
-    addEventListener: (event, fn) => { listeners[event] = fn; },
+    addEventListener: (event, fn) => {
+      const first = listeners[event];
+      listeners[event] = first ? e => { first(e); fn(e); } : fn;
+    },
     createElement: () => ({}), head: { appendChild() {} }
   };
   let render;
@@ -334,7 +337,7 @@ test('detail and history use the same poster after trying saved, primary and mat
   P.media = { site: '1|b', id: '2', vod: P.vod, flag: 'main', index: 0, name: '01' };
   const save = runInNewContext(saveHistory + '\nsaveHistory', {
     window: { ...window, tvbSendHistory: body => { const h = JSON.parse(body); assert.deepEqual([h.ep_name, h.position, h.playback_rate], ['01', 10, 1.5]); saved.push(h.vod_pic); } },
-    $: () => info, q: {}, video: { currentTime: 10, playbackRate: 1.5 }, toast() {},
+    $: s => s === '#bRate' ? { value: '1.5' } : info, q: {}, video: { currentTime: 10, playbackRate: 1 }, toast() {},
     P, normTitle: s => s.toLowerCase()
   });
   Object.assign(P, { ei: 1, lines: [{ flag: 'main', eps: [{ name: '01' }, { name: '02' }] }] });
@@ -576,6 +579,21 @@ test('show the selected episode in the tab and offer 1.75x once', () => {
   delete nodes['#nowp'];
   render();
   assert.equal(document.title, 'TVBox Web');
+});
+
+test('the credits mark plays on to the next episode, but not after a seek or a resume', () => {
+  const { window, nodes, listeners } = playerPage();
+  let next = 0;
+  nodes['#bNext'] = { click() { next++; } };
+  const video = nodes['#vd'] = { id: 'vd', duration: 1200, paused: false, seeking: false };
+  assert.equal(window.tvbStartPosition(0, { opening: 90, ending: 100 }, {}), 90, 'starts after the intro');
+  const at = time => { video.currentTime = time; listeners.timeupdate({ target: video }); };
+  const seek = time => { video.currentTime = time; listeners.seeking({ target: video }); at(time); };
+  at(1150); at(1150.2); // resumed inside the credits
+  seek(1099); at(1099.2); seek(1102); // dragged a little way into them
+  assert.equal(next, 0);
+  seek(1099.8); at(1100.1);
+  assert.equal(next, 1);
 });
 
 test('only a player failure reports the seek, without logging client URLs or text', async t => {

@@ -4,11 +4,12 @@ const { db } = require('../db');
 
 const histNorm = s => String(s || '').toLowerCase().replace(/[\s·・:：,，.。!！?？'"“”‘’()（）\[\]【】《》<>\-_—|\/\\]+/g, '').replace(/(国语|粤语|中字|高清|蓝光|hd|4k|1080p|完结)$/g, '');
 function dedupe(uid) {
-  const rows = db.prepare('SELECT site,vod_id,vod_name,vod_pic,ep_name,opening,duration,playback_rate FROM history WHERE user_id=? ORDER BY updated DESC').all(uid);
+  const rows = db.prepare('SELECT site,vod_id,vod_name,vod_pic,ep_name,opening,ending,duration,playback_rate FROM history WHERE user_id=? ORDER BY updated DESC').all(uid);
   const kept = new Map();
   const inheritPoster = db.prepare('UPDATE history SET vod_pic=? WHERE user_id=? AND site=? AND vod_id=?');
-  const inheritOpening = db.prepare('UPDATE history SET opening=? WHERE user_id=? AND site=? AND vod_id=? AND opening IS NULL');
-  const inheritRate = db.prepare('UPDATE history SET playback_rate=? WHERE user_id=? AND site=? AND vod_id=? AND playback_rate IS NULL');
+  // per-title settings that a duplicate of about the same length may hand over
+  const settings = ['opening', 'ending', 'playback_rate'].map(column =>
+    [column, db.prepare(`UPDATE history SET ${column}=? WHERE user_id=? AND site=? AND vod_id=? AND ${column} IS NULL`)]);
   const del = db.prepare('DELETE FROM history WHERE user_id=? AND site=? AND vod_id=?');
   for (const row of rows) {
     const key = histNorm(row.vod_name) || row.site + '|' + row.vod_id;
@@ -18,23 +19,19 @@ function dedupe(uid) {
       inheritPoster.run(row.vod_pic, uid, current.site, current.vod_id);
       current.vod_pic = row.vod_pic;
     }
-    let inheritedOpening = false, inheritedRate = false;
+    const inherited = [];
     if (current.duration > 0 && row.duration > 0 && Math.abs(current.duration - row.duration) <= 600) {
-      if (current.opening == null && row.opening != null) {
-        inheritOpening.run(row.opening, uid, current.site, current.vod_id);
-        current.opening = row.opening;
-        inheritedOpening = true;
-      }
-      if (current.playback_rate == null && row.playback_rate != null) {
-        inheritRate.run(row.playback_rate, uid, current.site, current.vod_id);
-        current.playback_rate = row.playback_rate;
-        inheritedRate = true;
+      for (const [column, inherit] of settings) {
+        if (current[column] != null || row[column] == null) continue;
+        inherit.run(row[column], uid, current.site, current.vod_id);
+        current[column] = row[column];
+        inherited.push(column);
       }
     }
     del.run(uid, row.site, row.vod_id);
     console.log('[history] ' + JSON.stringify({
       event: 'dedupe', vod: current.vod_name, keptSite: current.site, keptEp: current.ep_name,
-      dropSite: row.site, dropEp: row.ep_name, inheritedOpening, inheritedRate
+      dropSite: row.site, dropEp: row.ep_name, inherited
     }));
   }
 }
@@ -43,10 +40,12 @@ function save(uid, b) {
   const vodId = String(b.vod_id), flag = b.flag || '', epIndex = Number(b.ep_index || 0), epName = b.ep_name || '';
   const pos = Number(b.position || 0), dur = Number(b.duration || 0), rate = playbackRate(b.playback_rate);
   const prev = db.prepare('SELECT flag,ep_index,ep_name,position FROM history WHERE user_id=? AND site=? AND vod_id=?').get(uid, b.site, vodId);
-  db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,playback_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+  // the player sends opening and ending only once the viewer has set them there
+  db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,playback_rate,opening,ending) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=COALESCE(NULLIF(excluded.vod_pic,''),history.vod_pic),flag=excluded.flag,ep_index=excluded.ep_index,
-    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,playback_rate=COALESCE(excluded.playback_rate,history.playback_rate)`)
-    .run(uid, b.site, vodId, b.vod_name || '', b.vod_pic || '', flag, epIndex, epName, pos, dur, Date.now(), rate);
+    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,playback_rate=COALESCE(excluded.playback_rate,history.playback_rate),
+    opening=COALESCE(excluded.opening,history.opening),ending=COALESCE(excluded.ending,history.ending)`)
+    .run(uid, b.site, vodId, b.vod_name || '', b.vod_pic || '', flag, epIndex, epName, pos, dur, Date.now(), rate, skipMark(b.opening), skipMark(b.ending));
   if (!prev) {
     console.log('[history] ' + JSON.stringify({ event: 'new', site: b.site, vod: b.vod_name || '', flag, ep: epName, pos: Math.round(pos), dur: Math.round(dur), rate }));
   } else if (prev.ep_name !== epName || prev.ep_index !== epIndex || prev.flag !== flag) {
@@ -61,6 +60,12 @@ function migrate() {
   const columns = new Set(db.prepare('PRAGMA table_info(history)').all().map(c => c.name));
   if (!columns.has('playback_rate')) db.exec('ALTER TABLE history ADD COLUMN playback_rate REAL');
   if (!columns.has('opening')) db.exec('ALTER TABLE history ADD COLUMN opening REAL');
+  if (!columns.has('ending')) db.exec('ALTER TABLE history ADD COLUMN ending REAL');
+}
+
+// FongMi's skip marks in seconds: opening is a position, ending a length before the end, -1 follows the source.
+function skipMark(value) {
+  return value === -1 || (Number.isFinite(value) && value >= 0) ? value : null;
 }
 
 function playbackRate(rate) {

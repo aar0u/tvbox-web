@@ -4,6 +4,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { db, getSetting, setSetting } = require('../db');
 const config = require('../config');
+const { playbackRate } = require('./history');
 
 const SYMBOL = '@@@';
 
@@ -56,7 +57,9 @@ function toFongmi(row, repoId, cid) {
     key: [siteKey, row.vod_id, cid].join(SYMBOL), vodName: row.vod_name, vodPic: row.vod_pic, vodFlag: row.flag,
     vodRemarks: row.ep_name, episodeUrl: '', createTime: row.updated,
     position: Math.round(row.position * 1000), duration: Math.round(row.duration * 1000), cid,
-    ...(row.opening == null ? {} : { opening: row.opening === -1 ? -1 : Math.round(row.opening * 1000) }),
+    ...Object.fromEntries(['opening', 'ending'].filter(key => row[key] != null)
+      .map(key => [key, row[key] === -1 ? -1 : Math.round(row[key] * 1000)])),
+    ...(row.playback_rate != null && { speed: row.playback_rate }),
   };
 }
 
@@ -145,17 +148,19 @@ async function sendHistory(device, cfg, force) {
 async function receiveHistory(targets, cfg, force) {
   const repoId = repoFor(cfg), uid = syncUser();
   const get =db.prepare('SELECT updated FROM history WHERE user_id=? AND site=? AND vod_id=?');
-  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening,playback_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+  const put = db.prepare(`INSERT INTO history(user_id,site,vod_id,vod_name,vod_pic,flag,ep_index,ep_name,position,duration,updated,opening,ending,playback_rate) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(user_id,site,vod_id) DO UPDATE SET vod_name=excluded.vod_name,vod_pic=COALESCE(NULLIF(excluded.vod_pic,''),history.vod_pic),flag=excluded.flag,ep_index=excluded.ep_index,
-    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,opening=excluded.opening`);
+    ep_name=excluded.ep_name,position=excluded.position,duration=excluded.duration,updated=excluded.updated,opening=excluded.opening,ending=excluded.ending,
+    playback_rate=excluded.playback_rate`);
+  const mark = v => v === -1 ? -1 : Number.isSafeInteger(v) && v >= 0 ? v / 1000 : null;
   const sec = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n / 1000 : 0; }; // C.TIME_UNSET -> 0
   let n = 0;
   db.exec('BEGIN');
   try {
-    // FongMi rows carry no playback rate or episode index: keep ours across a forced replace.
+    // FongMi rows carry no episode index: keep ours across a forced replace.
     const before = new Map();
     if (force) {
-      for (const r of db.prepare('SELECT site,vod_id,vod_name,ep_name,ep_index,playback_rate FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated').all(uid, repoId + '|%')) {
+      for (const r of db.prepare('SELECT site,vod_id,vod_name,ep_name,ep_index FROM history WHERE user_id=? AND site LIKE ? ORDER BY updated').all(uid, repoId + '|%')) {
         before.set(r.site + SYMBOL + r.vod_id, r);
         if (r.vod_name) before.set(r.vod_name, r);
       }
@@ -169,9 +174,8 @@ async function receiveHistory(targets, cfg, force) {
       const site = repoId + '|' + siteKey;
       const cur = get.get(uid, site, vodId);
       if (cur && cur.updated >= created) continue;
-      const opening = h.opening === -1 ? -1 : Number.isSafeInteger(h.opening) && h.opening >= 0 ? h.opening / 1000 : null;
       const name = String(h.vodName || ''), ep = String(h.vodRemarks || ''), old = before.get(site + SYMBOL + vodId) || before.get(name);
-      put.run(uid, site, vodId, name, String(h.vodPic || ''), String(h.vodFlag || ''), old?.ep_name === ep ? old.ep_index : 0, ep, sec(h.position), sec(h.duration), created, opening, old?.playback_rate ?? null);
+      put.run(uid, site, vodId, name, String(h.vodPic || ''), String(h.vodFlag || ''), old?.ep_name === ep ? old.ep_index : 0, ep, sec(h.position), sec(h.duration), created, mark(h.opening), mark(h.ending), playbackRate(h.speed));
       n++;
     }
     db.exec('COMMIT');

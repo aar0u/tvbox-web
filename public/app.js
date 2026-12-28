@@ -597,7 +597,7 @@
     function renderInfo() {
       var v = P.vod, primary = v.vod_pic;
       if (!window.tvbDetailPoster && primary) $('#dbg').style.backgroundImage = 'url("' + picUrl(primary).replace(/"/g, '%22') + '")';
-      $('#info').innerHTML = (!window.tvbDetailPoster && primary ? '<div class="iposter">' + img(primary) + '</div>' : '') + '<div class="itxt"><h1>' + esc(v.vod_name) + '</h1><div class="meta">' + esc([v.vod_year, v.vod_area, v.type_name, v.vod_remarks].filter(function (x) { return x && !/^(年份|地区|类型|更新信息)$/.test(x); }).join(' · ')) + ' · 来源：' + esc(siteName(P.site)) + '</div>' +
+      $('#info').innerHTML = (!window.tvbDetailPoster && primary ? '<div class="iposter">' + img(primary) + '</div>' : '') + '<div class="itxt"><h1>' + esc(v.vod_name) + '</h1><div class="meta">来源：' + esc(siteName(P.site)) + '</div><div class="meta">' + esc([v.vod_year, v.vod_area, v.type_name, v.vod_remarks].filter(function (x) { return x && !/^(年份|地区|类型|更新信息)$/.test(x); }).join(' · ')) + '</div>' +
         (v.vod_actor && v.vod_actor !== '主演' ? '<div class="meta">主演：' + esc(v.vod_actor) + '</div>' : '') +
         '<div class="desc" id="desc">' + esc(decodeEnt(String(v.vod_content || '').replace(/<[^>]+>/g, '')).trim()) + '</div></div>';
       $('#desc').onclick = function () { this.classList.toggle('open'); };
@@ -611,7 +611,7 @@
       var line = P.lines[P.li] || {}, b = $('#qb'); if (!b) return;
       $('#qbSite').textContent = siteName(P.site) + (line.flag && line.flag !== '-' ? ' · ' + line.flag : '');
       if (provisional !== undefined) setRes(provisional, true);
-      if (src) $('#qbNet').textContent = modeName(src) + (src.ms != null ? ' · 解析 ' + src.ms + 'ms' : '');
+      if (src) $('#qbNet').textContent = modeName(src);
       $('#qbNet').title = src.mode === 'local' ? '地址由片源插件在服务器上生成。播放器先请求 TVBox Web，由服务端提供或代理媒体。清单和分片都走服务端时，视频流量全经服务端；清单里的外部直链仍可由播放器直接下载' : src.mode === 'proxy-m3u8' && !src.sp ? '服务器转发播放列表，分片优先由浏览器直接下载' : src.mode === 'direct' ? '浏览器直接从片源 CDN 拉流' : '视频经服务器转发（片源要求特殊请求头、不允许跨域，或直连失败）';
       b.classList.remove('hidden');
     }
@@ -757,7 +757,7 @@
       if (!media || (!chosen && !video.currentTime)) return;
       var now = Date.now(); if (!force && now - P.saveT < 10000) return; P.saveT = now;
       var poster = media.site === P.repo + '|' + P.site && media.id === P.id && window.tvbHistoryPoster && window.tvbHistoryPoster($('#info'));
-      var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: poster || '', flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: video.playbackRate });
+      var body = JSON.stringify({ site: media.site, vod_id: media.id, vod_name: media.vod.vod_name, vod_pic: poster || '', flag: media.flag, ep_index: media.index, ep_name: media.name, position: chosen ? 0 : video.currentTime, duration: chosen ? 0 : video.duration || 0, playback_rate: Number($('#bRate').value) });
       if (window.tvbSendHistory) return window.tvbSendHistory(body, force, toast);
       if (force && navigator.sendBeacon) { try { navigator.sendBeacon('/api/history', new Blob([body], { type: 'text/plain' })); return; } catch (e) { } }
       fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () { });
@@ -912,7 +912,7 @@
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
-        $('#lineInfo').textContent = siteName(P.site) + ' · ' + modeName(src) + ' · ' + src.ms + 'ms';
+        $('#lineInfo').textContent = siteName(P.site) + ' · ' + modeName(src) + ' · 解析 ' + src.ms + 'ms';
         attach(src, startAt, token, original, resumeRetry);
       }).catch(function (e) {
         if (token !== P.playToken) return;

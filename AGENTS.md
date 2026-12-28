@@ -59,6 +59,7 @@ The config in use is not always the one in the top-right dropdown:
 
 ## Contracts
 
+- `history.opening` and `history.ending` follow FongMi, in seconds: opening is a position, ending a length before the end, -1 follows the source. The player sends them only after the viewer sets them. `history.playback_rate` is FongMi's `speed`.
 - `public/ext.js` depends on the existing player DOM and `public/app.js` hook names. Inspect both before changing upstream markup or hook behavior.
 - HLS filtering is opt-in. Ordinary HLS filters on the server, including index-only relay. JAR HLS can still use browser probing. Preserve unfiltered fallback and do not remap playback timelines. Only a closed CUE can seed an unmarked terminal repeat comparison.
 - Ordinary relay requests may wait for bounded OCR after finding a candidate. Send HLS comments during the wait and send media entries only after deciding. Mixed cuts require repeated video, matching audio and visual evidence of gambling promotion. A first lone candidate can collect a temporary fingerprint without blocking playback. Only a different playlist with a repeat and OCR confirmation can turn that fingerprint into an ad reference. A confirmed reference can be reused only when the complete span matches.

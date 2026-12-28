@@ -1,10 +1,7 @@
 /* Native arrows overlap these pills. */
-.pbtns select,.bar select,#top .ext-dd>button,#app .ext-dd>button{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
+.bar select,#top .ext-dd>button,#app .ext-dd>button{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
   background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
-.pbtns select{padding-block:6px;padding-left:14px;font-size:13px;font-weight:500;color:#fff;background-color:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur)}
-.pbtns select:hover{background-color:var(--glass2)}
-.pbtns select:not(:focus){border-color:var(--glass-bd);box-shadow:var(--hl)}
 /* Our dropdowns. The ids outrank the upstream button rules, notably inside the search box. */
 .ext-dd{position:relative;flex:none;display:flex}
 #top .ext-dd>button,#app .ext-dd>button{display:block;height:39px;padding:0 28px 0 14px;font-size:13px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px}
@@ -16,6 +13,10 @@
 /* app.js's selects stay in the page, out of sight, under our pickers; the config one is hidden with its label. */
 .ext-native{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;border:0;opacity:0;pointer-events:none}
 .bar>.ext-dd>button{max-width:260px}
+/* in the player row a picker is one of the buttons, sized by the row's rule below, and has no arrow */
+#app .pbtns>.ext-dd>button{font-weight:500;background-image:none}
+/* its list is at least as wide as the button; !important beats the column width set inline */
+#app .pbtns .ext-dd-list{width:max-content;min-width:100%;grid-template-columns:auto!important;padding:4px}
 .ext-dd-list{position:absolute;top:calc(100% + 6px);z-index:30;display:grid;max-height:70vh;overflow-y:auto;padding:6px;background:rgba(22,24,31,.97);border:1px solid var(--line);border-radius:14px;box-shadow:var(--hl),0 24px 50px rgba(0,0,0,.5)}
 #top .ext-dd-list>*,#app .ext-dd-list>*{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-width:0;height:auto;width:auto;margin:0;padding:7px 8px;font-size:13px;font-weight:400;line-height:18px;text-align:left;color:var(--tx);background:none;border:0;border-radius:8px;box-shadow:none;cursor:pointer}
 #top .ext-dd-list>*:hover,#app .ext-dd-list>*:hover{background:var(--glass2)}
@@ -137,6 +138,9 @@ html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
 #pl .ext-player-overlays>#qb{position:relative;inset:0;width:fit-content;max-width:100%;margin-top:4px;padding:0;border-radius:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;font-size:max(12px,calc(var(--ext-text)*.75))}
 #qb :is(#qbSite,#qbNet){max-width:none;font-weight:400;color:#e6e6e6}
 #qbRes{order:-1;flex:none;text-shadow:none}
+/* the same · as inside the two texts, with the flex gap taken back to a space's width */
+#qb #qbNet:not(:empty){margin-left:-7px}
+#qbNet:not(:empty)::before{content:'· '}
 body.watching #qb .qb-dot{display:none}
 .ext-player-time{position:absolute;z-index:5;top:12px;right:12px;color:#fff;font-size:var(--ext-text);line-height:1.5;font-variant-numeric:tabular-nums;pointer-events:none;transition:opacity .2s}
 #pl.ext-fs>.ext-player-overlays{padding:calc(12px + env(safe-area-inset-top)) 12px 0 calc(12px + env(safe-area-inset-left))}
@@ -196,6 +200,26 @@ body.watching #qb .qb-dot{display:none}
 
 /* upstream's message box lets clicks through */
 .player .msg .ext-retry{pointer-events:auto;margin-left:10px;padding:4px 12px;font-size:13px;color:#fff;background:var(--grad);border:0;border-radius:999px}
+
+/* One row of text buttons, then an icon group that stays together at the far end. */
+/* one size for every text button in the row, pickers and grouped ones included */
+#app .pbtns>button,#app .pbtns>span>button{height:auto;padding:6px 12px}
+@media(min-width:761px){.pbtns{gap:6px}#app .pbtns>button,#app .pbtns>span>button{padding:7px 9px}}
+.ext-icons{display:flex;gap:6px;margin-left:auto}
+#app .pbtns .ext-icons button{width:34px;min-height:34px;padding:0}
+#app .pbtns .ext-icon{font-size:0}
+.ext-icon:before{content:"";display:inline-block;vertical-align:middle;width:18px;height:18px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+.ext-i-fav{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.8%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")}
+.ext-i-fav.ext-faved{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z%27/%3E%3C/svg%3E")}
+.ext-i-fav.ext-faved:before{color:#ffb400}
+.ext-i-web{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.8%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Crect x=%272%27 y=%274%27 width=%2720%27 height=%2716%27 rx=%273%27/%3E%3Cpath d=%27M9 9l-3 3 3 3M15 9l3 3-3 3%27/%3E%3C/svg%3E")}
+.ext-i-full{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M3 8V4h5M16 4h5v4M21 16v4h-5M8 20H3v-4%27/%3E%3C/svg%3E")}
+/* one tip for every control, a box of its own: upstream's hover shine uses the buttons' pseudo-element and clips it */
+.ext-tip{position:fixed;z-index:60;transform:translate(-50%,-100%);padding:5px 9px;font-size:12px;line-height:16px;width:max-content;max-width:min(360px,calc(100vw - 8px));color:var(--tx);background:rgba(22,24,31,.97);border-radius:6px;pointer-events:none}
+.ext-tip.ext-below{transform:translate(-50%,0)}
+.ext-tip.hidden{display:none}
+.ext-skips{display:flex;gap:6px}
+#app .pbtns .ext-skip.ext-set{color:var(--ac)}
 
 /* Player hotkeys, listed on hover or focus; touch screens have no keyboard. */
 .ext-keys{position:relative;z-index:20;display:flex;align-items:center}
