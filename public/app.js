@@ -784,7 +784,7 @@
       var media = { site: P.repo + '|' + P.site, id: P.id, vod: P.vod, flag: P.lines[P.li].flag, index: P.ei, name: curEpName(), token: token };
       P.resumeAt = !original && !resumeRetry && window.tvbStartPosition ? window.tvbStartPosition(startAt, P.history, src) : startAt || 0;
       var started = false, pausedAt = null, failedWhilePaused = false;
-      function refreshOnResume() {
+      function refresh() {
         var pos = video.currentTime || pausedAt || 0;
         destroyEngine();
         playCurrent(pos, 'resume', false, original);
@@ -796,10 +796,11 @@
           why: why, waits: waitCount,
           started: started, transport: src.mode, proxySegments: src.sp, mediaType: src.type
         } }));
-        if (pausedAt !== null && !video.ended) {
-          if (video.paused) failedWhilePaused = true;
-          else refreshOnResume();
-          return;
+        // a link that has played may only have expired, so resolve the same source again; failing again close to where
+        // that refresh started means the source itself is broken
+        if (started && !video.ended) {
+          if (pausedAt !== null && video.paused) { failedWhilePaused = true; return; }
+          if (pausedAt !== null || !resumeRetry || video.currentTime - startAt >= 30) { refresh(); return; }
         }
         // direct link failed in this browser (geo/IP-bound sign, DNS, CORS): retry the same source through the router once
         if (dirOf(src) > 0 && !started && !resumeRetry) { proxySet(P.site); toast('直拉失败，改由全量中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
@@ -863,7 +864,7 @@
       video.onplay = function () {
         if (P.destroyed || token !== P.playToken || pausedAt === null) return;
         waits.length = 0; lastPos = video.currentTime; stallSince = 0;
-        if (failedWhilePaused || (pausedAt > 0 && !video.currentTime && !video.seeking)) refreshOnResume();
+        if (failedWhilePaused || (pausedAt > 0 && !video.currentTime && !video.seeking)) refresh();
       };
       video.ontimeupdate = function () {
         if (token === P.playToken && !video.paused && !video.seeking && pausedAt !== null && video.currentTime > pausedAt) pausedAt = null;
@@ -913,7 +914,12 @@
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         $('#lineInfo').textContent = siteName(P.site) + ' · ' + modeName(src) + ' · ' + src.ms + 'ms';
         attach(src, startAt, token, original, resumeRetry);
-      }).catch(function (e) { if (token === P.playToken) onFail(e.message, startAt || 0); });
+      }).catch(function (e) {
+        if (token !== P.playToken) return;
+        // a failed refresh is often a network not back yet after sleep: keep the chosen source and offer a retry
+        if (resumeRetry && window.tvbOfferRetry) return window.tvbOfferRetry(msg, e.message, function () { playCurrent(startAt, reason, forceProxy, original); });
+        onFail(e.message, startAt || 0);
+      });
     }
 
     // ---- automatic failover (OK影视-style) ----

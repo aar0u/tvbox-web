@@ -775,6 +775,15 @@
     if (failedIn && failedIn === window.tvbFlushHistory) { e.preventDefault(); e.returnValue = ''; }
   });
 
+  // The player's message box with a button; app.js's next message replaces both.
+  window.tvbOfferRetry = function (msg, why, retry) {
+    msg('重新解析失败：' + why);
+    var button = document.createElement('button');
+    button.type = 'button'; button.className = 'ext-retry'; button.textContent = '重试';
+    button.onclick = retry;
+    $('#pmsg').appendChild(button);
+  };
+
   // capture, so the card under the button does not open
   document.addEventListener('click', function (e) {
     var del = e.target.closest && e.target.closest('.ext-del');

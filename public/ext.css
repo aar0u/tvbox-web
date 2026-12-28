@@ -153,6 +153,9 @@ body.watching #qb .qb-dot{display:none}
 #pl:not(.ext-pointer-active)>.ext-player-time{opacity:.7}
 #pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
 
+/* upstream's message box lets clicks through */
+.player .msg .ext-retry{pointer-events:auto;margin-left:10px;padding:4px 12px;font-size:13px;color:#fff;background:var(--grad);border:0;border-radius:999px}
+
 /* Player hotkeys, listed on hover or focus; touch screens have no keyboard. */
 .ext-keys{position:relative;z-index:20;display:flex;align-items:center}
 .ext-keys>span{padding:0 4px;font-size:13px;color:var(--tx);opacity:.6;cursor:help}

@@ -83,10 +83,20 @@ for (const mediaError of [false, true]) {
   video.paused = false;
   video.onplay();
   assert.deepEqual(retries, [], 'honor a completed user seek to the beginning');
+  // the buffer plays on after a pause, so a dead link fails only after the pause point is cleared
   video.currentTime = 1;
   video.ontimeupdate();
   video.onerror();
-  assert.deepEqual(failures, ['播放错误'], 'after playback advances, use ordinary failover again');
+  assert.deepEqual(retries, [[1, 'resume']]);
+  assert.deepEqual(failures, []);
+}
+
+{
+  const { video, failures, retries } = player(true);
+  video.currentTime = 90;
+  video.onerror();
+  assert.deepEqual(retries, [[90, 'resume']], 'a refreshed address that played on may expire again');
+  assert.deepEqual(failures, []);
 }
 
 {
@@ -97,7 +107,7 @@ for (const mediaError of [false, true]) {
 }
 
 {
-  const { video, failures, reports, advance } = player();
+  const { video, failures, retries, reports, advance } = player();
   for (let i = 0; i < 4; i++) video.onwaiting();
   Object.assign(video, { seeking: true, currentTime: 180 });
   video.onwaiting(); // The native flag also protects events before the seeking handler runs.
@@ -109,19 +119,21 @@ for (const mediaError of [false, true]) {
   for (let i = 0; i < 4; i++) video.onwaiting();
   assert.deepEqual(failures, []);
   video.onwaiting();
-  assert.deepEqual(failures, ['频繁卡顿']);
+  assert.deepEqual(retries, [[180, 'resume']]);
+  assert.deepEqual(failures, []);
   assert.deepEqual(reports.map(r => [r.why, r.waits]), [['频繁卡顿', 5]]);
 }
 
 {
-  const { video, failures, reports, advance } = player();
+  const { video, failures, retries, reports, advance } = player();
   advance(12000); // Start a seek with an old stall timer already running.
   Object.assign(video, { seeking: true, currentTime: 180 });
   video.onseeking();
   advance(12000);
   assert.deepEqual(failures, []);
   advance(4000);
-  assert.deepEqual(failures, ['播放卡住']);
+  assert.deepEqual(retries, [[180, 'resume']]);
+  assert.deepEqual(failures, []);
   assert.deepEqual(reports.map(r => r.why), ['播放卡住']);
 }
 
@@ -162,4 +174,29 @@ for (const mediaError of [false, true]) {
   }
 }
 
-console.log('Player seek checks passed');
+const playCurrent = app.slice(app.indexOf('    function playCurrent('), app.indexOf('    // ---- automatic failover'));
+
+async function playRequestFailure() {
+  for (const [reason, expectedFailures, buttons] of [['resume', [], 1], [undefined, ['offline'], 0]]) {
+    const failures = [], offers = [];
+    let requests = 0;
+    const P = { playToken: 0, li: 0, ei: 0, lines: [{ flag: 'main', eps: [{ url: 'u' }] }] };
+    const run = () => new Promise(setImmediate);
+    vm.runInNewContext(playCurrent + '\nplayCurrent(30, reason);', {
+      P, reason, msg() {}, siteName: () => '', playQs: () => '', onFail: why => failures.push(why),
+      api: () => { requests++; return Promise.reject(new Error('offline')); },
+      $: () => ({}), window: { tvbOfferRetry: (_msg, _why, retry) => offers.push(retry) }
+    });
+    await run();
+    assert.deepEqual(failures, expectedFailures);
+    assert.equal(offers.length, buttons);
+    if (buttons) {
+      offers[0]();
+      await run();
+      assert.equal(requests, 2, 'the button asks for the same source again');
+      assert.deepEqual(failures, []);
+    }
+  }
+}
+
+playRequestFailure().then(() => console.log('Player seek checks passed'), error => { console.error(error); process.exitCode = 1; });
