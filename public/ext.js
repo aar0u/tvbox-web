@@ -796,12 +796,24 @@
       .catch(function () { note('删除失败'); });
   }, true);
 
-  // a mouse wheel only scrolls vertically: turn it sideways over a tab row, until the row ends
+  // Which ends of a home row are reached, for its arrows: after a scroll, a resize, and when its cards change.
+  function markEnds(row) {
+    row.parentNode.classList.toggle('ext-scrolled', row.scrollLeft > 4);
+    row.parentNode.classList.toggle('ext-at-end', row.scrollLeft >= row.scrollWidth - row.clientWidth - 4);
+  }
+  function markAllEnds() { [].forEach.call(document.querySelectorAll('.sw>.strip'), markEnds); }
+  window.addEventListener('resize', markAllEnds);
+  // scroll does not bubble, hence capture
+  document.addEventListener('scroll', function (e) {
+    if (e.target.classList && e.target.classList.contains('strip')) markEnds(e.target);
+  }, true);
+
+  // a mouse wheel only scrolls vertically: turn it sideways over a row that overflows. The page stays put even at the
+  // row's ends, as scrolling it would move the row from under the pointer.
   document.addEventListener('wheel', function (e) {
-    var row = e.target.closest && e.target.closest('.tabs,#topCats');
+    var row = e.target.closest && e.target.closest('.tabs,#topCats,.hero-q');
     if (!row || e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
-    var max = row.scrollWidth - row.clientWidth;
-    if (max <= 0 || (e.deltaY < 0 ? row.scrollLeft <= 0 : row.scrollLeft >= max - 1)) return;
+    if (row.scrollWidth <= row.clientWidth) return;
     e.preventDefault();
     row.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1); // Firefox counts lines
   }, { passive: false });
@@ -1047,7 +1059,32 @@
     select.classList.add('ext-native');
     select.after(picker(select, '站点'));
   }
-  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  // Scrolls the hero thumbnails to the slide on show, only when it changes so a manual scroll is left alone.
+  var followed = null;
+  function followHero() {
+    var row = $('.hero-q'), on = row && $('.hq.on', row);
+    if (!on || on === followed) return;
+    followed = on;
+    row.scrollBy({ left: on.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - on.offsetWidth) / 2, behavior: 'smooth' });
+  }
+  // A finger swipes the hero to the next or previous slide, by way of app.js's dots, which restart its timer.
+  var swipeFrom = null;
+  document.addEventListener('touchstart', function (e) {
+    var at = e.target.closest ? e.target : null;
+    // the thumbnail row scrolls sideways itself
+    swipeFrom = at && e.touches.length === 1 && at.closest('#hero') && !at.closest('.hero-q') ? e.touches[0] : null;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    var from = swipeFrom, to = e.changedTouches && e.changedTouches[0];
+    swipeFrom = null;
+    if (!from || !to) return;
+    var dx = to.clientX - from.clientX;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < 1.5 * Math.abs(to.clientY - from.clientY)) return;
+    var dots = [].slice.call(document.querySelectorAll('#heroDots i'));
+    var on = dots.findIndex(function (dot) { return dot.classList.contains('on'); });
+    if (on >= 0) dots[(on + (dx < 0 ? 1 : dots.length - 1)) % dots.length].click();
+  });
+  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
   // Admin items in the ☰ menu.

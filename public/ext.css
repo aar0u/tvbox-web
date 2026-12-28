@@ -153,6 +153,47 @@ body.watching #qb .qb-dot{display:none}
 #pl:not(.ext-pointer-active)>.ext-player-time{opacity:.7}
 #pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
 
+/* Hero thumbnails: a row that scrolls, for any number of slides; upstream drops the 5th on below 1280px while the slides
+   still turn to them. The padding keeps the lift and the ring of a thumbnail from being clipped. */
+/* No scroll snapping or smooth scrolling: either swallows the few pixels a touchpad sends at a time through ext.js. */
+.hero-q{min-width:0;max-width:min(530px,33vw);overflow-x:auto;scrollbar-width:none;padding:8px 4px 4px}
+.hero-q::-webkit-scrollbar{display:none}
+.hero-q .hq{flex:none}
+@media(max-width:1280px){.hero-q .hq:nth-child(n+5){display:block}}
+
+/* While the blurred hero background animates, Chromium on Android can drop what lies over it for a frame during a scroll:
+   the shade and the edge of the header. The slow zoom stops on touch screens; the shade's own layer covers the crossfade. */
+@media(hover:none){.hero-bg{animation:none}}
+.hero-shade{will-change:transform}
+
+/* Sideways drags on the hero are ext.js's swipe. The dots keep their look inside a target big enough to hit. */
+.hero{touch-action:pan-y pinch-zoom}
+.hero .hero-dots{gap:0;margin:0 0 -8px -4px}
+.hero .hero-dots i{box-sizing:content-box;border:solid transparent;border-width:8px 4px;border-radius:8px/12px;background-clip:padding-box}
+/* Upstream hides the poster on phones: show the current one beside the text. */
+@media(max-width:760px){
+  .hero .hero-in{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto auto 1fr;column-gap:14px;row-gap:0;align-items:start}
+  .hero .hero-txt{display:contents}
+  .hero .hero-txt>*{grid-column:1;justify-self:start}
+  .hero .hero-side{display:block;grid-column:2;grid-row:1/span 4}
+  .hero .hero-poster{display:block;width:clamp(96px,28vw,160px)}
+}
+
+/* Upstream's row arrows: the backdrop blur ends in a hard edge, so fade it out; a lighter shade lets the blur show. */
+.sw .arr{--in:90deg;-webkit-mask-image:linear-gradient(var(--in),#000 45%,transparent);mask-image:linear-gradient(var(--in),#000 45%,transparent);background:linear-gradient(var(--in),rgba(11,12,16,.35),transparent)}
+.sw .arr.r{--in:270deg}
+/* Nothing to turn to on that side (ext.js follows the scroll). */
+.sw:not(.ext-scrolled) .arr.l,.sw.ext-at-end .arr.r{visibility:hidden}
+/* They also lie on the end posters: the row runs on into the page margin and --n posters stop 48px short of a full
+   screen, so the neighbours peek out under the arrows. Only the home page has these rows. */
+@media(min-width:761px){.sw{margin-inline:-24px}.sw .strip{padding-inline:24px;scroll-padding-inline:48px 24px}.sw .arr.l{left:0}.sw .arr.r{right:0}
+  .sw .strip{--n:5}.sw .strip .vod{flex-basis:calc((100% - (var(--n) - 1) * 14px - 48px) / var(--n))}}
+@media(min-width:1000px){.sw .strip{--n:6}}
+@media(min-width:1200px){.sw .strip{--n:7}}
+@media(min-width:1400px){.sw .strip{--n:8}}
+/* The row clips vertically too: leave room for a hovered card's lift, growth and ring without moving the row. */
+@media(min-width:761px){.sw{margin-top:-14px}.sw .strip{padding-top:20px}.sw .arr{top:14px}}
+
 /* upstream's message box lets clicks through */
 .player .msg .ext-retry{pointer-events:auto;margin-left:10px;padding:4px 12px;font-size:13px;color:#fff;background:var(--grad);border:0;border-radius:999px}
 
