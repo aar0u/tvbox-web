@@ -1095,6 +1095,22 @@
     if (held()) show(); // the video has yet to load
     return focus;
   }
+  // Scrolls the list only when the current episode or the list's size changes, so it stays where the viewer browses to.
+  function showCurrentEpisode() {
+    var list = $('#eps'), ep = $('#eps .ep.on'), index = ep ? ep.dataset.i : '';
+    if (!list || list.dataset.extAt === index) return;
+    // Fullscreen makes the list taller, which pulls back a list scrolled to its end, and leaving it does not undo that.
+    if (list.dataset.extAt === undefined) new ResizeObserver(function () { scrollToEpisode(list); }).observe(list);
+    list.dataset.extAt = index;
+    scrollToEpisode(list);
+  }
+  function scrollToEpisode(list) {
+    var ep = $('.ep.on', list);
+    if (!ep) return;
+    var box = list.getBoundingClientRect(), at = ep.getBoundingClientRect();
+    // scrollIntoView would also move the page away from the video
+    if (at.top < box.top || at.bottom > box.bottom) list.scrollTop += (at.top + at.bottom - box.top - box.bottom) / 2;
+  }
   function updatePlayerControls() {
     var name = $('#nowp'), ep = $('#eps .ep.on');
     var title = name ? name.textContent.trim() : '';
@@ -1184,7 +1200,7 @@
     var on = dots.findIndex(function (dot) { return dot.classList.contains('on'); });
     if (on >= 0) dots[(on + (dx < 0 ? 1 : dots.length - 1)) % dots.length].click();
   });
-  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); showCurrentEpisode(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
   // Esc closes the ☰ menu, as it does our dropdowns.

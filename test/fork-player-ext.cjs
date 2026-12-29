@@ -557,7 +557,7 @@ test('show the selected episode in the tab and offer the extra speeds once', () 
     add: (option, before) => options.splice(before ? options.indexOf(before) : options.length, 0, option)
   };
   nodes['#nowp'] = { textContent: '终极名单 第二季' };
-  nodes['#eps .ep.on'] = { textContent: '04' };
+  nodes['#eps .ep.on'] = { textContent: '04', dataset: {} };
   render();
   assert.equal(document.title, '终极名单 第二季 第04集');
   nodes['#eps .ep.on'].textContent = '第05集';

@@ -39,6 +39,8 @@ button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after
 .tab:focus{border-radius:16px} /* upstream squares off whatever has focus */
 .tab:focus-visible{outline-offset:-2px}
 .tab.on:focus-visible{outline-color:#fff}
+/* The scroll bar (8px) sits in the panel's padding, 4px clear of the tiles, which end in line with the heading. */
+.epbox .eps{margin-right:-12px;padding-right:4px;scrollbar-gutter:stable}
 /* 站点 view filters */
 #cats>.tab[data-filters]{display:inline-flex;align-items:center;gap:6px}
 #cats>.tab[data-filters]::before{content:attr(data-filters);order:1}
