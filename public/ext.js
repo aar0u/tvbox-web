@@ -435,7 +435,7 @@
 
   // 配置 opens the sites of the config picked beside it; app.js markNav highlights it by data-k.
   var pref = $('#navLinks .pref');
-  if (pref && pref.before) {
+  if (pref) {
     var a = document.createElement('a');
     a.href = '#/browse'; a.className = 'ext-sites'; a.setAttribute('data-k', 'browse'); a.textContent = '配置';
     pref.before(a);
@@ -512,7 +512,7 @@
       [].forEach.call(select.options, function (o) {
         var item = document.createElement('button');
         item.type = 'button'; item.value = o.value; item.textContent = o.text; item.disabled = o.disabled;
-        item.setAttribute?.('data-tip', o.text);
+        item.setAttribute('data-tip', o.text);
         item.onclick = function (e) {
           dd.close();
           // a focused picker swallows the player hotkeys, so only a keyboard pick keeps focus
@@ -631,7 +631,7 @@
       box.type = 'checkbox';
       box.value = key;
       text.textContent = name;
-      label.setAttribute?.('data-tip', name);
+      label.setAttribute('data-tip', name);
       label.append(box, text);
       list.append(label);
     }
@@ -690,7 +690,7 @@
     loadScope();
   }
   var searchForm = $('#searchForm'), repoSelect = $('#repoSel');
-  if (searchForm && searchForm.prepend && repoSelect) addScope(searchForm, repoSelect);
+  if (searchForm && repoSelect) addScope(searchForm, repoSelect);
 
   var siteNames = {}; // repo -> Promise of {siteKey: name}
   function siteName(repo, key) {
@@ -921,7 +921,7 @@
       var tip = set ? skipNames[key] + ' ' + text + '，点击取消' : key === 'opening' ? '把当前位置设为片头结束处' : '把当前位置设为片尾开始处';
       button.setAttribute('data-tip', tip);
       button.setAttribute('aria-label', set ? tip : skipNames[key]);
-      button.classList?.toggle('ext-set', set);
+      button.classList.toggle('ext-set', set);
     });
   }
   function toggleSkip(key) {
@@ -994,7 +994,6 @@
   window.addEventListener('hashchange', function () { showTip(null); });
   // The button keeps its text as its name; CSS shows an icon instead.
   function iconButton(button, kind, tip) {
-    if (!button.classList) return;
     button.classList.add('ext-icon', kind);
     button.setAttribute('aria-label', tip);
     button.setAttribute('data-tip', tip);
@@ -1008,7 +1007,7 @@
   }
   // Keeps the speeds ascending; adding an option already listed moves it.
   function placeRate(rate, option) {
-    rate.add(option, [].find.call(rate.options || [], function (o) { return Number(o.value) > Number(option.value); }) || null);
+    rate.add(option, [].find.call(rate.options, function (o) { return Number(o.value) > Number(option.value); }) || null);
   }
   window.tvbSetRatePicker = function (speed) {
     var rate = $('#bRate');
@@ -1204,7 +1203,7 @@
   updatePlayerControls();
 
   // Esc closes the ☰ menu, as it does our dropdowns.
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#menu')?.classList?.add('hidden'); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') $('#menu').classList.add('hidden'); });
 
   // Admin items in the ☰ menu.
   function addButton() { // rechecked when the login dialog closes: app.js logs in without a reload

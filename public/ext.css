@@ -1,10 +1,8 @@
-/* Native arrows overlap these pills. */
-.bar select,#top .ext-dd>button,#app .ext-dd>button{-webkit-appearance:none;appearance:none;padding-right:28px;text-overflow:ellipsis;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
-  background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
 /* Our dropdowns. The ids outrank the upstream button rules, notably inside the search box. */
 .ext-dd{position:relative;flex:none;display:flex}
-#top .ext-dd>button,#app .ext-dd>button{display:block;height:39px;padding:0 28px 0 14px;font-size:13px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px}
+#top .ext-dd>button,#app .ext-dd>button{display:block;height:39px;padding:0 28px 0 14px;font-size:13px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M1 1l4 4 4-4%27 fill=%27none%27 stroke=%27%23a4a8b3%27 stroke-width=%271.5%27/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center;background-size:10px 6px}
 /* Upstream sweeps a shine across every hovered button, meant for its own pills. Only those keep it, so new buttons need no
    exception; the control bar also goes without the click ripple of .pbtns. */
 button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after{content:none}
@@ -32,8 +30,7 @@ button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after
 /* Chips (line and category tabs, episode tiles) sit in scrolling boxes, which clip whatever is drawn outside them. So
    every state is drawn inside the chip: hover lights it, selected fills it, keyboard focus rings it. */
 .tab:hover:not(:active),.ep:hover:not(:active){transform:none}
-/* 看过 is the tile's border colour, so hover leaves that one alone */
-.ep:not(.on):not(.seen):hover{border-color:rgba(255,255,255,.25)}
+.ep:not(.on):hover{border-color:rgba(255,255,255,.25)}
 /* border-box keeps the gradient from tiling into the transparent border */
 .tab.on,.tab.on:hover,.ep.on,.ep.on:hover{background:var(--grad) border-box;box-shadow:none}
 .tab:focus{border-radius:16px} /* upstream squares off whatever has focus */

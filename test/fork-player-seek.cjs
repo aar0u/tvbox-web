@@ -111,13 +111,13 @@ for (const mediaError of [false, true]) {
   for (let i = 0; i < 4; i++) video.onwaiting();
   Object.assign(video, { seeking: true, currentTime: 180 });
   video.onwaiting(); // The native flag also protects events before the seeking handler runs.
-  assert.deepEqual(failures, [], 'a seek must not turn four earlier waits into a failover');
+  assert.deepEqual(retries, [], 'a seek must not turn four earlier waits into a refresh');
   video.onseeking();
   for (let i = 0; i < 6; i++) video.onwaiting();
   advance(4000);
   video.seeking = false;
   for (let i = 0; i < 4; i++) video.onwaiting();
-  assert.deepEqual(failures, []);
+  assert.deepEqual(retries, []);
   video.onwaiting();
   assert.deepEqual(retries, [[180, 'resume']]);
   assert.deepEqual(failures, []);
@@ -130,7 +130,7 @@ for (const mediaError of [false, true]) {
   Object.assign(video, { seeking: true, currentTime: 180 });
   video.onseeking();
   advance(12000);
-  assert.deepEqual(failures, []);
+  assert.deepEqual(retries, []);
   advance(4000);
   assert.deepEqual(retries, [[180, 'resume']]);
   assert.deepEqual(failures, []);
