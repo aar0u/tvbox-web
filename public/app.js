@@ -534,7 +534,7 @@
       '<div class="srcpop hidden" id="srcPop"><div class="sec"><span>选择片源</span><span class="muted" id="srcsInfo"></span><a href="javascript:void 0" id="srcClose">收起</a></div><div class="srcs" id="srcs"><div class="muted">查找中…</div></div></div>' +
       '<div class="epbox"><div class="sec"><span>选集</span><a href="javascript:void 0" id="rev">倒序</a></div><div class="eps" id="eps"><div class="muted">加载中…</div></div></div>' +
       '<div class="epbox"><div class="sec"><span>线路</span><span class="muted" id="lineInfo"></span></div><div class="tabs" id="lines"></div></div></div>' +
-      '<div class="side"><div class="info" id="info"><h1>' + esc(q.name || '加载中…') + '</h1></div></div></div>';
+      '<div class="side"><div class="info" id="info"><h1>' + esc(q.name || '') + '</h1><div class="autofind"><span class="spin"></span>加载中…</div></div></div></div>';
     var video = $('#vd'), pl = $('#pl'), osd = $('.ext-osd');
     function toast(t, ms) { toastIn(osd, t, ms); } // playback messages: the page toast is invisible in fullscreen
     function msg(t, loading) {
@@ -1034,6 +1034,7 @@
 
     // ---- boot ----
     function resumeEpisode(line, name) { return window.tvbResumeEpisode ? window.tvbResumeEpisode(line.eps, name) : -1; }
+    msg('加载中…', true);
     var historyRequest = q.auto ? null : api('/api/history/one?' + qs({ site: P.repo + '|' + P.site, id: P.id })).catch(function () { return {}; });
     if (q.auto) { P.dbName = q.name; P.dbYear = q.year; autoFind(); }
     else Promise.all([loadDetail(P.site, P.id), historyRequest]).then(function (r) {
@@ -1048,7 +1049,8 @@
     }).catch(async function (e) {
       if (P.destroyed) return;
       $('#eps').innerHTML = '<div class="empty">详情加载失败：' + esc(e.message) + '</div>';
-      if (!q.name) return;
+      $('#info .autofind')?.remove();
+      if (!q.name) { msg('详情加载失败'); return; }
       var h = (await historyRequest).item;
       if (P.destroyed) return;
       P.history = h;

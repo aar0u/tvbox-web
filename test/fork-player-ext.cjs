@@ -459,14 +459,14 @@ test('history resumes the saved source and speed before searching, and keeps pro
     const video = { id: 'vd', playbackRate: 1 };
     const histItem = available === 'finished' ? { ...item, duration: 125 } : item;
     await runInNewContext(slice('  function epMatch(', '  function viewDetail(') + slice('    // ---- boot ----', '    // douban pick:'), {
-      P, q: route, window, $: () => ({}), esc: s => s, qs: data => new URLSearchParams(data).toString(),
+      P, q: route, window, $: () => ({ remove() {} }), esc: s => s, qs: data => new URLSearchParams(data).toString(),
       loadDetail: async (site, id) => {
         assert.deepEqual([site, id], ['saved', '7']);
         if (available === 'missing') throw new Error('unavailable');
         return { vod: {}, lines: available === 'single' ? [{ flag: item.flag, eps: [{ name: '01' }] }] : lines };
       },
       api: async () => ({ item: histItem }), autoFind: () => assert.fail('history must not race other sites first'),
-      toast() {}, fmtTime() {}, renderInfo() {}, renderLines() {}, favState() {},
+      msg() {}, toast() {}, fmtTime() {}, renderInfo() {}, renderLines() {}, favState() {},
       playCurrent: pos => calls.push(['play', P.li, P.ei, pos]),
       crossSiteSwitch: (pos, _why, h) => calls.push(['fallback', h.ep_name, pos])
     });

@@ -17,7 +17,7 @@ window.tvbControlBar = function (player, video, parts) {
   box.insertAdjacentHTML('beforeend', '<media-buffering-indicator class="spin ext-buffering"></media-buffering-indicator>' +
     '<div class="ext-bar"><media-time-slider class="ext-slider">' + slider +
     '<media-slider-preview class="ext-preview"><media-slider-value type="pointer"></media-slider-value></media-slider-preview></media-time-slider>' +
-    '<div class="pbtns ext-bar-row"><media-play-button class="ext-icon ext-i-play" data-tip="播放/暂停"></media-play-button>' +
+    '<div class="pbtns ext-bar-row"><span class="ext-main"><media-play-button class="ext-icon ext-i-play" data-tip="播放/暂停"></media-play-button></span>' +
     '<media-mute-button class="ext-icon ext-i-volume" data-tip="静音"></media-mute-button>' +
     '<media-volume-slider class="ext-slider ext-volume">' + slider + '</media-volume-slider>' +
     '<span class="ext-times"><media-time type="current"></media-time><span> / <media-time type="duration"></media-time></span></span>' +
@@ -72,13 +72,13 @@ window.tvbControlBar = function (player, video, parts) {
   video.addEventListener('dblclick', mouse(function () { parts.fullscreen.click(); }));
   // A mouse press takes no focus, or the space bar would press that button again.
   bar.addEventListener('mousedown', function (e) { e.preventDefault(); });
-  // Dragging a slider is not app.js's swipe to seek.
-  bar.addEventListener('touchmove', function (e) { e.stopPropagation(); }, { passive: true });
   // Arrows on a slider or in the menu: left and right stay app.js's 10s seek, which has run by now, and up and down
   // stay with the element. Neither may reach app.js's navigation, which would move the focus away.
   function owns(e) { return e.target.closest('media-menu,.ext-slider'); }
   bar.addEventListener('keydown', function (e) { if (/^Arrow(Left|Right)$/.test(e.key) && owns(e)) e.stopPropagation(); }, true);
   bar.addEventListener('keydown', function (e) { if (/^Arrow/.test(e.key) && owns(e)) e.stopPropagation(); });
+  // Dragging there is not app.js's swipe to seek; a swipe that starts on a button is.
+  bar.addEventListener('touchmove', function (e) { if (owns(e)) e.stopPropagation(); }, { passive: true });
   // The space bar has paused the video by now, as it does everywhere on the page, so it must not press a button as well.
   row.addEventListener('keyup', function (e) { if (e.key === ' ' && e.target.matches('media-play-button,media-mute-button')) e.stopPropagation(); }, true);
   // Reported here because a speed picked while the next episode loads is reset with the old source.

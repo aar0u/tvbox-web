@@ -231,14 +231,12 @@
   };
 
   window.tvbPlayerLoading = function (player, loading) {
-    var spinner = player.querySelector('.ext-startup-spinner');
-    if (loading && !spinner) {
-      spinner = document.createElement('span');
-      spinner.className = 'spin ext-startup-spinner';
-      spinner.setAttribute('aria-hidden', 'true');
-      player.appendChild(spinner);
-    }
-    if (spinner) spinner.hidden = !loading;
+    player.querySelector('.ext-startup-spinner')?.remove();
+    if (!loading) return;
+    var spinner = document.createElement('span');
+    spinner.className = 'spin ext-startup-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    player.querySelector('#pmsg').prepend(spinner);
   };
 
   // Called for every hls.js before it attaches; without a filtering loader once the viewer has undone the filter.
@@ -1052,9 +1050,8 @@
   });
   // `held()` is true while the control bar has to stay, as when paused.
   function playerActivity(player, held) {
-    var idle, hasCursor = false, touching = false;
+    var idle, touching = false;
     function hide() {
-      hasCursor = false;
       if (held()) return; // the running idle timer hides it later
       clearTimeout(idle);
       player.classList.remove('ext-pointer-active', 'ext-cursor-idle');
@@ -1062,15 +1059,11 @@
     function rest() {
       idle = setTimeout(function () {
         if (held()) return rest();
-        player.classList.remove('ext-pointer-active');
-        if (hasCursor) player.classList.add('ext-cursor-idle');
+        player.classList.replace('ext-pointer-active', 'ext-cursor-idle');
       }, 2500);
     }
     function show(e) {
-      if (e && e.pointerType) {
-        hasCursor = e.pointerType === 'mouse' || e.pointerType === 'pen';
-        player.classList.remove('ext-cursor-idle');
-      }
+      if (e && e.pointerType) player.classList.remove('ext-cursor-idle');
       player.classList.add('ext-pointer-active');
       clearTimeout(idle);
       if (!touching) rest();

@@ -152,7 +152,7 @@ video::-webkit-media-text-track-container{transition:transform .2s .9s} /* back 
 #extSettings [data-has-submenu]:after{margin-left:-8px}
 #extSettings .ext-back:before{display:inline-block;margin:0 8px 1px 2px;rotate:-135deg}
 .ext-buffering{position:absolute;inset-inline:0;top:calc(50% - 16px);width:32px;height:32px;margin-inline:auto;pointer-events:none}
-.ext-buffering:not([data-visible]),#pl:has(>.ext-startup-spinner:not([hidden])) .ext-buffering{display:none}
+.ext-buffering:not([data-visible]),#pl:has(>#pmsg:not(.hidden)) .ext-buffering{display:none}
 @container(max-width:560px){.ext-volume{display:none}}
 /* Phones: 片头 and 片尾 go under the player, and the volume keys stand in for the button. */
 @media(min-width:601px){.ext-below-bar>.ext-skips{display:none}}
@@ -168,17 +168,41 @@ video::-webkit-media-text-track-container{transition:transform .2s .9s} /* back 
   .ext-bar-menu media-playback-rate-radio-group>[data-item]{padding:9px 10px}
 }
 @container(max-width:325px){.ext-times>span{display:none}}
+/* The large play icon in the middle of the picture gives way to a spinner or message there. */
+#pl:is(:has(.ext-buffering[data-visible]),:has(>#pmsg:not(.hidden))){--ext-middle:hidden}
+/* With a mouse it only marks the paused picture, and clicks go through to the video. The delay keeps it from flashing in the
+   short pause of an episode change. */
+@media not all and (pointer:coarse){
+  media-container:has(.ext-i-play[data-paused])::before,media-container:has(.ext-i-play[data-paused])::after{content:"";visibility:var(--ext-middle,visible);position:absolute;inset:0;width:76px;height:76px;margin:auto;border-radius:50%;background:rgba(0,0,0,.45);pointer-events:none;animation:ext-appear .12s .1s backwards}
+  media-container:has(.ext-i-play[data-paused])::after{width:36px;height:36px;border-radius:0;background:#fff;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
+  @keyframes ext-appear{from{opacity:0}}
+}
+/* On touch screens it is the play button itself, with previous and next at its sides, all taken out of the row. */
+.ext-main{display:contents}
+@media(pointer:coarse){
+  .ext-bar{top:0;display:flex;flex-direction:column;justify-content:flex-end;background-position:bottom;background-size:100% calc(88px + env(safe-area-inset-bottom));background-repeat:no-repeat}
+  .ext-main{position:absolute;inset:0;width:fit-content;height:fit-content;margin:auto;display:flex;align-items:center;gap:clamp(14px,4cqw,44px)}
+  #pl .ext-bar-row .ext-main :is(button,media-play-button){width:44px;height:44px;padding:0;border-radius:50%;background:rgba(0,0,0,.45)}
+  #pl .ext-bar-row .ext-main media-play-button{width:56px;height:56px}
+  .ext-main .ext-icon:before{width:22px;height:22px}
+  .ext-main .ext-i-play:before{width:28px;height:28px}
+  /* The second tap of a double tap still reaches the picture, though the first one has brought up these buttons. */
+  #pl.ext-pointer-active .ext-main{animation:ext-arm .35s}
+  @keyframes ext-arm{from,99%{pointer-events:none}}
+  .ext-main .ext-i-play{visibility:var(--ext-middle)}
+  /* a message without a spinner can be too wide for the other two */
+  #pl:has(>#pmsg:not(.hidden)):not(:has(.ext-startup-spinner)) .ext-main{visibility:hidden}
+}
 .ext-osd{position:absolute;z-index:5;inset-inline:12px;bottom:min(140px,25%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 #pl.ext-fs>.ext-osd{bottom:calc(96px + env(safe-area-inset-bottom))} /* above .ext-bar */
 .ext-osd>div{max-width:100%;padding:5px 12px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font-size:var(--ext-text);text-align:center}
 .ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:72px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}
 .ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}
 
-#pl>.ext-startup-spinner,.ext-poster-spinner{position:absolute;inset-inline:0;margin-inline:auto;pointer-events:none}
-#pl>.ext-startup-spinner{z-index:2;top:calc(50% - 38px)}
+.ext-startup-spinner{display:block;margin:0 auto 5px}
 #app .ext-poster-image:not(.ld){visibility:hidden}
 #app :is(.vod:not(.skel)>.pic,.ext-history-poster):not(:has(>img:not(.ext-img-failed)))::after{content:"暂无封面";position:absolute;inset:50% 0 auto;transform:translateY(-50%);background:none;box-shadow:none;opacity:1;color:#aeb3bf;font-size:12px;text-align:center;pointer-events:none}
-.ext-poster-spinner{display:none;z-index:1;top:calc(50% - 8px)}
+.ext-poster-spinner{display:none;position:absolute;z-index:1;inset-inline:0;top:calc(50% - 8px);margin-inline:auto;pointer-events:none}
 .ext-poster-image:not(.ld,.ext-img-failed)+.ext-poster-spinner{display:block}
 .ext-history-poster{position:relative;flex:0 0 54px;height:76px;overflow:hidden;border-radius:6px;background:#22252b}
 .ext-history-poster img{display:block;width:100%;height:100%;object-fit:cover}
@@ -203,13 +227,13 @@ body.watching #qb .qb-dot{display:none}
 .ext-player-time{position:absolute;z-index:5;top:12px;right:12px;color:#fff;font-size:var(--ext-text);line-height:1.5;font-variant-numeric:tabular-nums;pointer-events:none;transition:opacity .2s}
 #pl.ext-fs>.ext-player-overlays{padding:calc(12px + env(safe-area-inset-top)) 12px 0 calc(12px + env(safe-area-inset-left))}
 #pl.ext-fs>.ext-player-time{top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right))}
-/* On narrow screens the time takes its own line above the title, so the spinner moves below the message. */
+/* On narrow screens the time takes its own line above the title, so the spinner's message moves down to clear the source. */
 @media(max-width:500px){
   #pl .ext-player-overlays>.ov{margin-top:1.5em;padding-right:0}
-  #pl>.ext-startup-spinner{top:calc(50% + 26px)}
+  #pmsg:has(.ext-startup-spinner){margin-top:12px}
   #pl:not(.ext-fs)>.ext-osd{bottom:12px}
   /* above the bar, but not into the spinner */
-  #pl.ext-pointer-active:not(.ext-fs,:has(>.ext-startup-spinner:not([hidden])))>.ext-osd{bottom:62px}
+  #pl.ext-pointer-active:not(.ext-fs,:has(.ext-startup-spinner))>.ext-osd{bottom:62px}
 }
 /* Activity shows the header and the control bar; otherwise only the time stays, dimmed. The bar only turns transparent,
    so that the keyboard can still reach it, which shows it. */
@@ -270,7 +294,7 @@ body.watching #qb .qb-dot{display:none}
 /* Icons of Video.js 10 (Apache-2.0). It has none for the episode buttons and web fullscreen, so those combine its shapes. */
 .ext-i-gear{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M7.519 2.184c.357-1.578 2.605-1.579 2.962 0a1.518 1.518 0 0 0 2.292.949c1.368-.864 2.957.727 2.094 2.096-.56.886-.074 2.06.949 2.292 1.579.356 1.578 2.606 0 2.962a1.52 1.52 0 0 0-.95 2.293c.864 1.369-.725 2.96-2.093 2.095a1.52 1.52 0 0 0-2.292.95c-.357 1.578-2.606 1.578-2.962 0a1.52 1.52 0 0 0-2.292-.95c-1.368.864-2.957-.726-2.094-2.095a1.52 1.52 0 0 0-.949-2.293c-1.579-.356-1.579-2.606 0-2.962a1.52 1.52 0 0 0 .95-2.292c-.864-1.369.725-2.96 2.093-2.096.887.56 2.061.074 2.292-.95m1.48 3.474a3.343 3.343 0 1 0 .002 6.687 3.343 3.343 0 0 0-.002-6.687%27/%3E%3C/svg%3E")}
 .ext-i-play{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Crect width=%275%27 height=%2714%27 x=%272%27 y=%272%27 rx=%271.75%27/%3E%3Crect width=%275%27 height=%2714%27 x=%2711%27 y=%272%27 rx=%271.75%27/%3E%3C/svg%3E")}
-.ext-i-play[data-paused]{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637%27/%3E%3C/svg%3E")}
+.ext-i-play[data-paused],media-container{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637%27/%3E%3C/svg%3E")}
 .ext-i-next,.ext-i-previous{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cg transform=%27translate(-1.2 1.8) scale(.8)%27%3E%3Cpath d=%27m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637%27/%3E%3C/g%3E%3Crect width=%273%27 height=%2712%27 x=%2713.5%27 y=%273%27 rx=%271.4%27/%3E%3C/svg%3E")}
 .ext-i-previous:before{transform:scaleX(-1)}
 .ext-i-volume{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M15.6 3.3c-.4-.4-1-.4-1.4 0s-.4 1 0 1.4C15.4 5.9 16 7.4 16 9s-.6 3.1-1.8 4.3c-.4.4-.4 1 0 1.4.2.2.5.3.7.3.3 0 .5-.1.7-.3C17.1 13.2 18 11.2 18 9s-.9-4.2-2.4-5.7%27/%3E%3Cpath d=%27M.714 6.008h3.072l4.071-3.857c.5-.376 1.143 0 1.143.601V15.28c0 .602-.643.903-1.143.602l-4.071-3.858H.714c-.428 0-.714-.3-.714-.752V6.76c0-.451.286-.752.714-.752m10.568.59a.91.91 0 0 1 0-1.316.91.91 0 0 1 1.316 0c1.203 1.203 1.47 2.216 1.522 3.208q.012.255.011.51c0 1.16-.358 2.733-1.533 3.803a.7.7 0 0 1-.298.156c-.382.106-.873-.011-1.018-.156a.91.91 0 0 1 0-1.316c.57-.57.995-1.551.995-2.487 0-.944-.26-1.667-.995-2.402%27/%3E%3C/svg%3E")}
@@ -296,7 +320,7 @@ body.watching #qb .qb-dot{display:none}
 .ext-keys:hover dl,.ext-keys:focus-within dl{display:grid}
 .ext-keys dt{color:var(--ac)}
 .ext-keys dd{margin:0}
-@media(hover:none),(pointer:coarse){.ext-keys{display:none}}
+@media(pointer:coarse){.ext-keys{display:none}}
 
 /* Linux Chrome uses the page colors for its native dropdown. */
 select{color-scheme:dark}
