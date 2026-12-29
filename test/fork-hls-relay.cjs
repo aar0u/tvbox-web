@@ -40,6 +40,18 @@ test('segments go to the browser when the CDN refuses the server itself', async 
   assert.deepEqual(await segmentRoute(() => [404], UA), { sp: false, segments: 'browser' });
 });
 
+test('only a player that asks for it gets the URL of a playlist the CDN refuses to the server', async () => {
+  const cdn = createServer((_req, res) => { res.writeHead(404); res.end(); });
+  await new Promise(done => cdn.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${cdn.address().port}/index.m3u8`;
+  const play = client => resolve({ cfg: {}, site: {}, flag: 'x', id: '', playRes: { url }, client });
+  try {
+    assert.deepEqual(await play({ unverified: true }), { url, type: 'hls', mode: 'direct', unverified: true });
+    await assert.rejects(play({}), /404/);
+    await assert.rejects(play({ unverified: true, https: true }), /404/); // the browser blocks http on an https page
+  } finally { cdn.closeAllConnections(); cdn.close(); }
+});
+
 test('segments stay on the relay when the browser cannot fetch them', async () => {
   const checksAgent = h => h['user-agent'] === UA['User-Agent'] ? [200, cors] : [403, cors];
   const relayed = async (...args) => assert.equal((await segmentRoute(...args)).segments, 'relay');

@@ -106,6 +106,21 @@ for (const mediaError of [false, true]) {
   assert.deepEqual(failures, ['播放错误'], 'use ordinary failover if the refreshed address also fails');
 }
 
+for (const refresh of [true, false]) {
+  const video = { addEventListener() {}, dispatchEvent() {}, play: () => Promise.resolve() }, failures = [], retries = [];
+  let offer;
+  vm.runInNewContext(dirOf + attach + "\nattach({ url: '/x', type: 'file', mode: 'direct', unverified: true }, 30, 1, false, refresh);", {
+    P: { playToken: 1, li: 0, ei: 0, lines: [{ flag: 'main' }] }, video, refresh, destroyEngine() {}, msg() {}, curEpName: () => '01',
+    onFail: why => failures.push(why), playCurrent: (pos, reason) => retries.push([pos, reason]),
+    window: { tvbOfferRetry: (_msg, _why, retry) => { offer = retry; } }, CustomEvent: class {}, setTimeout() {}, clearTimeout() {}
+  });
+  video.onerror();
+  assert.deepEqual(retries, [], 'an address the server was refused never goes through the relay');
+  assert.equal(failures.length, refresh ? 0 : 1, 'a source that has played stays selected');
+  offer?.();
+  assert.deepEqual(retries, refresh ? [[30, 'resume']] : []);
+}
+
 {
   const { video, failures, retries, reports, advance } = player();
   for (let i = 0; i < 4; i++) video.onwaiting();

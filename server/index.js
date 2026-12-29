@@ -142,7 +142,7 @@ route('GET', '/api/search1', async (req, res, u, q) => json(res, await sites.sit
 
 route('GET', '/api/play', async (req, res, u, q) => {
   const repo = q.get('repo'), key = q.get('site'), flag = q.get('flag') || '', id = q.get('id');
-  const client = { https: q.get('https') === '1' || isHttps(req), forceProxy: q.get('proxy') === '1' };
+  const client = { https: q.get('https') === '1' || isHttps(req), forceProxy: q.get('proxy') === '1', unverified: q.get('unverified') === '1' };
   const ck = `${repo}|${key}|${flag}|${id}|${client.https}|${client.forceProxy}`;
   const cached = !q.get('nocache') && play.resolveCache.get(ck);
   if (cached) return json(res, cached);
@@ -152,7 +152,8 @@ route('GET', '/api/play', async (req, res, u, q) => {
   const r = await play.resolve({ cfg, site, flag, id, playRes, client });
   Object.assign(r, require('./ext/history').playbackHints(playRes));
   r.ms = Date.now() - t0; r.siteMs = Math.round((sites.health.get(`${repo}|${key}`) || {}).avg_ms || 0); // ms is 0 on a spider-cache hit; avg_ms counts real calls only
-  play.resolveCache.set(ck, r, 4 * 60e3);
+  if (r.unverified) play.resolveCache.del(ck); // background checks share this cache and must not see it
+  else play.resolveCache.set(ck, r, 4 * 60e3);
   json(res, r);
 });
 

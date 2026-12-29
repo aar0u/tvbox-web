@@ -191,8 +191,8 @@ function m3u8Res(text) {
 // ---------- resolve ----------
 /**
  * Turn a spider play() result into something the browser can play.
- * client: {https:bool, forceProxy:bool}
- * returns {url, type:'hls'|'file'|'flv', mode:'direct'|'proxy-m3u8'|'proxy', headers?, origin}
+ * client: {https:bool, forceProxy:bool, unverified:bool}
+ * returns {url, type:'hls'|'file'|'flv', mode:'direct'|'proxy-m3u8'|'proxy', headers?, origin, unverified?}
  */
 async function resolve({ cfg, site, flag, id, playRes, client }) {
   let r = playRes || {};
@@ -244,7 +244,12 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
       headers.Referer = sniffRef; hasHdr = true;
       pr = await rawRequest(url, headers, 'GET', 7000);
     }
-    if (pr.status >= 400) { pr.res.resume(); throw new Error('播放地址不可用 HTTP ' + pr.status); }
+    if (pr.status >= 400) {
+      pr.res.resume();
+      // Some CDNs refuse only this server's network, so a player that asked for it gets the URL to try by itself.
+      if (client.unverified && !mixed) return { url, type, mode: 'direct', unverified: true };
+      throw new Error('播放地址不可用 HTTP ' + pr.status);
+    }
     const ct = pr.headers['content-type'] || '';
     if (/mpegurl|text|octet/i.test(ct) || type === 'hls') {
       const body = (await readAll(pr.res, 2 * 1024 * 1024)).toString('utf8');

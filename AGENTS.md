@@ -32,7 +32,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, HLS ad filt
 
 | Label | `mode` | When |
 |---|---|---|
-| 直连 | `direct` | A plain file (mp4, flv) with no special headers, mixed content or, for flv, CORS problem. HLS is never 直连. |
+| 直连 | `direct` | A plain file (mp4, flv) with no special headers, mixed content or, for flv, CORS problem. HLS only when the origin refuses the server's own request (`unverified`): the browser then tries alone, with ad filtering in the browser (hls.js only) and no relay retry. Only `playCurrent` asks for this; background checks still get the error. |
 | 中转索引 | `proxy-m3u8`, `sp` false | The default for HLS: the playlist is relayed and the browser fetches the segments. If the CDN refuses CORS, `handleProxy` relays the segments too, and the label does not change. |
 | 中转 | `proxy`, or `proxy-m3u8` with `sp` true | Required headers, mixed content, DRM, or a direct start that failed; that failure keeps the site on the relay for 20 minutes in that browser. |
 | 插件 | `local` | The spider returned a URL on the server itself (`/jp/`, `/api/spproxy/`), so only the spider knows the origin. There is no relay retry. |

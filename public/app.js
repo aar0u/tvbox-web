@@ -806,8 +806,10 @@
           if (pausedAt !== null && video.paused) { failedWhilePaused = true; return; }
           if (pausedAt !== null || !resumeRetry || video.currentTime - startAt >= 30) { refresh(); return; }
         }
+        // the server was refused and so is this browser: the same as a refresh that failed to resolve
+        if (src.unverified && !started && resumeRetry && window.tvbOfferRetry) { destroyEngine(); window.tvbOfferRetry(msg, why, function () { playCurrent(startAt, 'resume', false, original); }); return; }
         // direct link failed in this browser (geo/IP-bound sign, DNS, CORS): retry the same source through the router once
-        if (dirOf(src) > 0 && !started && !resumeRetry) { proxySet(P.site); toast('直拉失败，改由全量中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
+        if (dirOf(src) > 0 && !src.unverified && !started && !resumeRetry) { proxySet(P.site); toast('直拉失败，改由全量中转重试…'); playCurrent(startAt, 'proxy', true, original); return; }
         onFail(why, started ? undefined : startAt);
       };
       function startDeadline(ms) {
@@ -832,7 +834,7 @@
       if (src.type === 'hls' && !useNativeHls() && window.Hls && Hls.isSupported()) {
         var playlistLoader = !original && window.tvbHlsPlaylistLoader ? window.tvbHlsPlaylistLoader(pl, function () {
           if (!P.destroyed && token === P.playToken && P.hls === hls) attach(src, P.resumeAt, ++P.playToken, true);
-        }, src.mode === 'local', function (ms) {
+        }, src.mode !== 'proxy-m3u8', function (ms) {
           if (token === P.playToken && !started) startDeadline(ms);
         }) : undefined;
         var hls = new Hls({ pLoader: playlistLoader,
@@ -912,13 +914,14 @@
       msg('解析中…', true); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
       $('#lineInfo').textContent = '';
       var resumeRetry = reason === 'resume';
-      return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy) + (resumeRetry ? '&nocache=1' : ''), { timeout: 50000 }).then(function (src) {
+      return api('/api/play?' + playQs(P.site, line.flag, ep.url, forceProxy) + '&unverified=1' + (resumeRetry ? '&nocache=1' : ''), { timeout: 50000 }).then(function (src) {
         if (token !== P.playToken) return;
         var gq = src.res ? resQ(src.res.w, src.res.h) : resGet(P.site, line.flag);
         if (src.res) resSet(P.site, line.flag, gq);
         qbShow(src, gq || 0);
         var cs = srcCur(); if (cs) { cs.ok = true; cs.dir = dirOf(src); cs.net = modeName(src); cs.ms = src.siteMs; if (gq) cs.q = gq; cs.bw = 0; renderSrcs(); }
         $('#lineInfo').textContent = siteName(P.site) + ' · ' + modeName(src) + ' · 解析 ' + src.ms + 'ms';
+        if (src.unverified && !resumeRetry) toast('服务器取流失败，改由浏览器直连重试…');
         attach(src, startAt, token, original, resumeRetry);
       }).catch(function (e) {
         if (token !== P.playToken) return;
