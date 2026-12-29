@@ -103,14 +103,14 @@ test('HLS receives confirmed ads removed before playback and unsupported lists u
   assert.ok(action);
   clocks[5] = 200;
   assert.equal(await load(unmarked), unmarked, 'a clock reset alone is not an ad');
-  const repeat = [10, 11, 12, 13, 20, 21, 22, 23, 11, 12, 24, 25];
+  const repeat = [10, 11, 12, 13, 20, 21, 22, 23, 11, 12, 24, 25, 11, 12];
   const repeated = ['#EXTM3U', ...repeat.map((uri, i) =>
-    ([1, 3, 8, 10].includes(i) ? disc : '') + `#EXTINF:4,\n${uri}`), '#EXT-X-ENDLIST\n'].join('\n');
+    ([1, 3, 8, 10, 12].includes(i) ? disc : '') + (uri === 11 ? '#EXT-X-KEY:METHOD=NONE\n' : '') + `#EXTINF:4,\n${uri}`), '#EXT-X-ENDLIST\n'].join('\n');
   const filter = require('../public/ext');
   const pcr = { 10: 100, 11: 0, 12: 4, 13: 200, 20: 204, 23: 216, 24: 220, 25: 224 };
   const result = await filter(repeated, base, new AbortController().signal, async url =>
     new Response(tsSample(pcr[Number(url.pathname.slice(1))])));
-  assert.equal(result.count, 2, 'extend a PCR-confirmed cut to an identical discontinuity-bounded block');
+  assert.equal(result.count, 3, 'extend a PCR-confirmed cut to identical discontinuity-bounded blocks, also at the end');
   assert.doesNotMatch(result.text, /^1[12]$/m);
   const withoutProof = await filter(repeated, base, new AbortController().signal, async () => new Response(null, { status: 403 }));
   assert.equal(withoutProof.text, undefined, 'repetition alone is not evidence');

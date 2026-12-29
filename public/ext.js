@@ -112,7 +112,7 @@
   }
 
   function repeatConfirmedRanges(fragments, boundaries, ranges) {
-    var ends = new Set(boundaries);
+    var ends = new Set(boundaries).add(fragments.length);
     var confirmed = new Map();
     for (var [start, end] of ranges) {
       if (end - start < 2) continue;
@@ -163,11 +163,11 @@
         } else if (tag !== '#EXT-X-CUE-OUT-CONT' || cueStart < 0) return { report: { outcome: 'skip-tag', tag: tag } };
       } else if (/^#(EXTM3U|EXT-X-(VERSION|TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE|INDEPENDENT-SEGMENTS|ALLOW-CACHE))$/.test(tag)) {
         header.push(line);
-      } else if (/^#(EXTINF|EXT-X-(DISCONTINUITY|PROGRAM-DATE-TIME|BITRATE))$/.test(tag)) {
+      } else if (/^#(EXTINF|EXT-X-(DISCONTINUITY|PROGRAM-DATE-TIME|BITRATE))$/.test(tag) || line === '#EXT-X-KEY:METHOD=NONE') {
         if (tag === '#EXTINF') duration = Number(line.slice(8).split(',', 1)[0]);
         pending.push(line);
       } else if (line.startsWith('#EXT')) {
-        // Do not cut tags with state across segments, such as KEY, MAP and BYTERANGE.
+        // Do not cut tags with state across segments, such as MAP, BYTERANGE and a KEY that encrypts.
         return { report: { outcome: 'skip-tag', tag: tag } };
       } else if (!line.startsWith('#')) {
         if (!Number.isFinite(duration) || duration <= 0) return;
