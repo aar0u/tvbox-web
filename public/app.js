@@ -257,10 +257,10 @@
     bindDb($('#rows')); stripArrows($('#rows')); document.body.classList.add('has-hero'); initHero();
     (window.tvbLoadHistory = function () { return api('/api/history').then(function (j) {
       var l = (j.list || []).slice(0, 15); $('#contRow').classList.toggle('hidden', !l.length);
-      $('#contStrip').innerHTML = l.map(function (h) {
+      window.tvbPatchList($('#contStrip'), l.map(function (h) {
         return '<div class="vod" tabindex="0" data-hist="1"' + historyAttrs(h) + '><div class="pic">' + img(h.vod_pic) +
           '<span class="rm">' + esc(h.ep_name || '') + '</span><span class="prog">' + historyProgress(h) + '</span></div><div class="nm">' + esc(h.vod_name) + '</div></div>';
-      }).join('');
+      }).join(''));
     }).catch(function () { }); })();
     [].forEach.call(app.querySelectorAll('.strip[data-c]'), function (el) {
       apiRetry('/api/douban?' + qs({ c: el.getAttribute('data-c'), count: 20 }), { timeout: 20000 }).then(function (j) {
@@ -469,11 +469,11 @@
   function viewHistory() {
     app.innerHTML = '<div class="bar"><b>观看历史</b><button class="ghost" id="clr" style="margin-left:auto">清空</button></div><div class="list" id="lst"><div class="muted">加载中…</div></div>';
     function load() {
-      api('/api/history').then(function (j) {
-        $('#lst').innerHTML = j.list.map(function (h) {
+      return api('/api/history').then(function (j) {
+        window.tvbPatchList($('#lst'), j.list.map(function (h) {
           return '<div class="hitem"' + historyAttrs(h) + '><div class="ext-history-poster">' + img(h.vod_pic) +
             '</div><div class="t"><div>' + esc(h.vod_name) + '</div><div class="muted">' + esc(h.ep_name || '') + ' · ' + fmtTime(h.position) + (h.duration ? ' / ' + fmtTime(h.duration) : '') + '</div><div class="muted" style="font-size:11px">' + esc(new Date(h.updated).toLocaleString()) + '</div><div class="progress">' + historyProgress(h) + '</div></div><button class="x" data-del="1">✕</button></div>';
-        }).join('') || '<div class="empty">还没有观看记录</div>';
+        }).join('') || '<div class="empty">还没有观看记录</div>');
       }).catch(function (e) { $('#lst').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
     }
     (window.tvbLoadHistory = load)();

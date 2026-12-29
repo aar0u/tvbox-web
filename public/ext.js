@@ -1272,17 +1272,29 @@
         if (text === historyText || window.tvbLoadHistory !== load || !$('#contStrip,#clr')) return;
         historyText = text;
         if (opened === true) return; // app.js is loading the same list for the new page
-        var old = document.activeElement.closest('#contStrip [data-id]');
+        var focused = document.activeElement;
         return Promise.resolve(load()).then(function () {
-          if (!old || old.isConnected) return;
-          [].some.call(document.querySelectorAll('#contStrip [data-id]'), function (el) {
-            var same = ['repo', 'site', 'id'].every(function (k) { return el.dataset[k] === old.dataset[k]; });
-            if (same) el.focus({ preventScroll: true });
-            return same;
-          });
+          // a card that moves to the front loses the focus
+          if (document.activeElement === document.body) focused.focus({ preventScroll: true });
         });
       }).catch(function () {}); // the next poll retries
   }
+  // Draws a history list by changing only the cards that differ: a full redraw replays their entrance and flickers.
+  window.tvbPatchList = function (list, html) {
+    var fresh = document.createElement('template'), old = new Map();
+    function key(el) { return JSON.stringify(['repo', 'site', 'id', 'name', 'pic'].map(function (k) { return el.dataset[k]; })); }
+    fresh.innerHTML = html;
+    [].forEach.call(list.children, function (el) { old.set(key(el), el); });
+    var cards = Array.from(fresh.content.children, function (el) {
+      var card = el.dataset.id && old.get(key(el));
+      if (!card) return el;
+      var parts = '.rm,.prog,.muted,.progress', now = card.querySelectorAll(parts);
+      [].forEach.call(el.querySelectorAll(parts), function (part, i) { if (now[i].innerHTML !== part.innerHTML) now[i].innerHTML = part.innerHTML; });
+      return card;
+    });
+    Array.from(list.children).forEach(function (el) { if (!cards.includes(el)) el.remove(); });
+    cards.forEach(function (el, i) { if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null); });
+  };
   setInterval(pollHistory, 10000);
   document.addEventListener('visibilitychange', pollHistory);
 

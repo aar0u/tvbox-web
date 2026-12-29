@@ -76,8 +76,8 @@ button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after
 /* The score badge goes under the site badge, as narrow cards cannot fit both in a row. */
 .vod .site~.rt{top:32px}
 /* 继续观看: delete from the cover */
-.vod .ext-del{position:absolute;right:4px;top:4px;z-index:1;width:24px;height:24px;padding:0;font-size:11px;line-height:1;color:#fff;background:rgba(0,0,0,.55);border:0;border-radius:50%;box-shadow:none;cursor:pointer}
-.vod .ext-del:hover{background:rgba(0,0,0,.85)}
+.vod .ext-del{position:absolute;right:4px;top:4px;z-index:1;width:24px;height:24px;padding:0;font-size:15px;line-height:1;color:rgba(255,255,255,.8);background:none;border:0;border-radius:50%;box-shadow:none;text-shadow:0 0 3px #000,0 0 3px #000;cursor:pointer}
+.vod .ext-del:hover{color:#fff;background:rgba(0,0,0,.7)}
 .vod[data-hist] .site{max-width:calc(100% - 44px)}
 /* the source an automatic switch is trying */
 .src.trying{border-color:var(--ac);animation:ext-trying .7s ease-in-out infinite alternate}
