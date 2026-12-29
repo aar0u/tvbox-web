@@ -725,7 +725,7 @@
     function renderLines(li) {
       pickLine = li;
       renderSrcs();
-      $('#lines').innerHTML = P.lines.map(function (l, i) { return '<span class="tab' + (i === (pickLine ?? P.li) ? ' on' : '') + (P.tried[P.site + '|' + P.id + '|' + l.flag] === 'bad' ? ' bad' : '') + '" data-i="' + i + '">' + esc(l.flag) + ' (' + l.eps.length + ')' + lineChip(l.flag) + '</span>'; }).join('');
+      $('#lines').innerHTML = P.lines.map(function (l, i) { return '<span class="tab' + (i === P.li ? ' on' : i === pickLine ? ' pick' : '') + (P.tried[P.site + '|' + P.id + '|' + l.flag] === 'bad' ? ' bad' : '') + '" data-i="' + i + '">' + esc(l.flag) + ' (' + l.eps.length + ')' + lineChip(l.flag) + '</span>'; }).join('');
       renderEps();
     }
     function renderEps() {

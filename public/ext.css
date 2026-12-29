@@ -33,6 +33,8 @@ button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after
 .ep:not(.on):hover{border-color:rgba(255,255,255,.25)}
 /* border-box keeps the gradient from tiling into the transparent border */
 .tab.on,.tab.on:hover,.ep.on,.ep.on:hover{background:var(--grad) border-box;box-shadow:none}
+/* a line opened to choose an episode, while another one plays */
+.tab.pick,.tab.pick:hover{border-color:var(--ac);color:#fff}
 .tab:focus{border-radius:16px} /* upstream squares off whatever has focus */
 .tab:focus-visible{outline-offset:-2px}
 .tab.on:focus-visible{outline-color:#fff}
