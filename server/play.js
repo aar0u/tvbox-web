@@ -237,12 +237,12 @@ async function resolve({ cfg, site, flag, id, playRes, client }) {
   let type = mediaType(url);
   // probe HLS playlists (validates reachability -> fast failover) unless already cached
   if (type === 'hls' || type === 'file' && !/\.(mp4|mkv|flv|webm|mov)(\?|$)/i.test(url)) {
-    let pr = await rawRequest(url, Object.assign({ Origin: 'http://tvbox.local' }, headers), 'GET', 7000);
+    let pr = await rawRequest(url, headers, 'GET', 7000);
     if (pr.status >= 400 && sniffRef && !headers.Referer) {
       // sniffed from a web page: only add the page as Referer if the origin demands it
       pr.res.resume();
       headers.Referer = sniffRef; hasHdr = true;
-      pr = await rawRequest(url, Object.assign({ Origin: 'http://tvbox.local' }, headers), 'GET', 7000);
+      pr = await rawRequest(url, headers, 'GET', 7000);
     }
     if (pr.status >= 400) { pr.res.resume(); throw new Error('播放地址不可用 HTTP ' + pr.status); }
     const ct = pr.headers['content-type'] || '';
