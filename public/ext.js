@@ -245,7 +245,18 @@
     window.tvbAudioTracks?.(hls, video);
     window.tvbSubtitleTracks?.(hls, video);
     showBitrate(hls);
+    askForRanges(hls);
   };
+  // Ask for segments the way FongMi does: some CDNs skip their cache, and are many times slower, without a Range header.
+  // The relay passes it on.
+  function askForRanges(hls) {
+    hls.config.fLoader = class extends window.Hls.DefaultConfig.loader {
+      load(context, config, callbacks) {
+        if (!context.rangeEnd) context.headers = { ...context.headers, Range: 'bytes=0-' };
+        super.load(context, config, callbacks);
+      }
+    };
+  }
   // Adds the measured bitrate to the resolution badge. Not graded: how well a source was encoded matters as much as its bitrate.
   function showBitrate(hls) {
     var Events = window.Hls.Events, badge = $('#qbRes'), level, bits, seconds;
