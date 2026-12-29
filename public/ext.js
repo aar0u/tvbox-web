@@ -244,7 +244,22 @@
     if (playlistLoader) hls.once(window.Hls.Events.DESTROYING, playlistLoader.dismissNotice);
     window.tvbAudioTracks?.(hls, video);
     window.tvbSubtitleTracks?.(hls, video);
+    showBitrate(hls);
   };
+  // Adds the measured bitrate to the resolution badge. Not graded: how well a source was encoded matters as much as its bitrate.
+  function showBitrate(hls) {
+    var Events = window.Hls.Events, badge = $('#qbRes'), level, bits, seconds;
+    hls.on(Events.FRAG_LOADED, function (_, data) {
+      var frag = data.frag;
+      // the logos an episode opens with are nearly still and take hardly any data
+      if (frag.type !== 'main' || frag.sn === 'initSegment' || frag.start < 30) return;
+      if (frag.level !== level) { level = frag.level; bits = seconds = 0; delete badge.dataset.extRate; }
+      bits += frag.stats.loaded * 8; seconds += frag.duration;
+      var mbps = bits / seconds / 1e6;
+      if (seconds >= 20) badge.dataset.extRate = mbps.toFixed(mbps < 10 ? 1 : 0) + 'Mbps';
+    });
+    hls.once(Events.DESTROYING, function () { delete badge.dataset.extRate; });
+  }
   window.tvbHlsPlaylistLoader = function (player, playOriginal, local, extendStartup) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
