@@ -8,7 +8,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, HLS ad filt
 2. Fix root causes. Do not use DOM rewriting, retry timers, or magic sizes to hide a bug.
 3. Keep `git merge upstream/main` low-conflict.
    - Before editing an upstream file, use a fork-only file or an existing hook if possible.
-   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/ext.css`, `public/favicon.svg`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, `NOTES.zh.md`, and this file.
+   - Fork features live in `server/ext/*.js`, `public/ext.js`, `public/ext-player.js`, `public/ext.css`, `public/videojs.min.js`, `public/videojs.LICENSE.txt`, `public/favicon.svg`, `vendor/`, `test/fork-*`, `run.sh`, `.github/workflows/fork-image.yml`, `NOTES.zh.md`, and this file.
    - Add an upstream hook only when needed. Keep fork state and feature logic outside upstream files.
    - Fix upstream bugs in place with the smallest diff. Do not reformat or move upstream code.
    - Before finishing, inspect every upstream hunk. Keep only root-cause fixes and required hooks. Update the table below when an upstream-file change is retained.
@@ -55,12 +55,13 @@ The config in use is not always the one in the top-right dropdown:
 | `spider-runtime/lib`, `spider-runtime/src/tvbox/runtime/Main.java` | OkHttp 4 runtime compatibility and safe proxy response headers. |
 | `Dockerfile`, `.dockerignore`, `docker/entrypoint.sh`, `docker-compose.yml` | Build the runtime from source, include optional Node.js HLS OCR tools, and expose FongMi sync on 9978. |
 | `public/index.html`, `public/style.css` | Load fork UI, header/mobile layout fixes, and make episode-panel empty states span the grid. |
-| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; expose the home and history list loaders so `ext.js` can refresh them; pass the `ext.js` site choice to the search page's request; no automatic cross-site source probing when playback starts (a missing poster runs one search without testing the sources); `ext.js` filter rows in the 站点 view; hooks for `ext.js` to send history and flush it on leaving; the automatic source switch picks from the sources panel's rows; a source that has played is resolved again before any switch, with a retry button if that request fails; the home hero starts no timer for a stale request, keeps its slide on mouse-out and holds while out of view; player lifecycle, keyboard, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
+| `public/app.js` | Minimal player hooks for HLS bandwidth, loading state and the startup deadline; expose the home and history list loaders so `ext.js` can refresh them; pass the `ext.js` site choice to the search page's request; no automatic cross-site source probing when playback starts (a missing poster runs one search without testing the sources); `ext.js` filter rows in the 站点 view; hooks for `ext.js` to send history and flush it on leaving; the automatic source switch picks from the sources panel's rows; a source that has played is resolved again before any switch, with a retry button if that request fails; the home hero starts no timer for a stale request, keeps its slide on mouse-out and holds while out of view; player lifecycle, keyboard, touch gesture, seek/failover, source selection and accessibility fixes. Index-only HLS retries with full relay if startup fails. |
 
 ## Contracts
 
 - `history.opening` and `history.ending` follow FongMi, in seconds: opening is a position, ending a length before the end, -1 follows the source. The player sends them only after the viewer sets them. `history.playback_rate` is FongMi's `speed`.
 - `public/ext.js` depends on the existing player DOM and `public/app.js` hook names. Inspect both before changing upstream markup or hook behavior.
+- `public/ext-player.js` builds the control bar from Video.js elements around the player's `<video>`; `public/app.js` and hls.js still drive playback. If the elements fail to load, the native controls and the upstream button row stay, so keep both paths working. `public/videojs.min.js` is generated: change `vendor/videojs.entry.js` and run the command in it. To add a page to the gear menu, extend `settings` in `public/ext-player.js`; the gear shows only while a page offers a choice.
 - HLS filtering is opt-in. Ordinary HLS filters on the server, including index-only relay. JAR HLS can still use browser probing. Preserve unfiltered fallback and do not remap playback timelines. Only a closed CUE can seed an unmarked terminal repeat comparison.
 - Ordinary relay requests may wait for bounded OCR after finding a candidate. Send HLS comments during the wait and send media entries only after deciding. Mixed cuts require repeated video, matching audio and visual evidence of gambling promotion. A first lone candidate can collect a temporary fingerprint without blocking playback. Only a different playlist with a repeat and OCR confirmation can turn that fingerprint into an ad reference. A confirmed reference can be reused only when the complete span matches.
 - Port 9978 implements FongMi LAN history sync. A `mode=2` request without a config URL reads the sync account's selected web config (or its sole enabled config if unambiguous); choosing a config in the web UI records the selection. Keep URL validation, loopback/metadata-host rejection, no redirects, and the unauthenticated LAN assumption.
@@ -81,6 +82,6 @@ The config in use is not always the one in the top-right dropdown:
 | `node test/fork-hls-ocr.cjs` | OCR corroboration and manifest fallback. |
 | `node test/fork-hls-relay.cjs` | Whether the browser or the relay downloads HLS segments. |
 | `node test/fork-player-seek.cjs` | Seek buffering and failover guards. |
-| `node test/fork-ui.cjs http://127.0.0.1:8686 [cdp url]` | Browser config, browse, and line-picker flow. Needs a server with `AUTH=off` and `npm ci` in `sniffer/`. |
+| `node test/fork-ui.cjs http://127.0.0.1:8686 [cdp url]` | Browser config, browse, line-picker, and player control flow. Needs a server with `AUTH=off` and `npm ci` in `sniffer/`. |
 
 `public/` edits need a browser reload. `server/` edits need a restart. Docker builds the runtime itself.

@@ -5,18 +5,16 @@
 /* Our dropdowns. The ids outrank the upstream button rules, notably inside the search box. */
 .ext-dd{position:relative;flex:none;display:flex}
 #top .ext-dd>button,#app .ext-dd>button{display:block;height:39px;padding:0 28px 0 14px;font-size:13px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden;color:var(--tx);background-color:var(--glass);border:1px solid var(--glass-bd);box-shadow:var(--hl);border-radius:999px}
-/* Upstream sweeps a shine across every hovered button. */
-.ext-dd button:not(.arr):after{content:none}
+/* Upstream sweeps a shine across every hovered button, meant for its own pills. Only those keep it, so new buttons need no
+   exception; the control bar also goes without the click ripple of .pbtns. */
+button:not(.btn-play,.ghost,[type=submit],.pbtns:not(.ext-bar-row) button):after{content:none}
+.ext-bar-row .rp{display:none}
 /* Search scope: the left cap of the header search box. */
 #searchForm .ext-scope>button{width:auto;max-width:108px;border-radius:999px 0 0 999px;border-right:0}
 #searchForm .ext-scope+input{border-radius:0}
 /* app.js's selects stay in the page, out of sight, under our pickers; the config one is hidden with its label. */
 .ext-native{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;border:0;opacity:0;pointer-events:none}
 .bar>.ext-dd>button{max-width:260px}
-/* in the player row a picker is one of the buttons, sized by the row's rule below, and has no arrow */
-#app .pbtns>.ext-dd>button{font-weight:500;background-image:none}
-/* its list is at least as wide as the button; !important beats the column width set inline */
-#app .pbtns .ext-dd-list{width:max-content;min-width:100%;grid-template-columns:auto!important;padding:4px}
 .ext-dd-list{position:absolute;top:calc(100% + 6px);z-index:30;display:grid;max-height:70vh;overflow-y:auto;padding:6px;background:rgba(22,24,31,.97);border:1px solid var(--line);border-radius:14px;box-shadow:var(--hl),0 24px 50px rgba(0,0,0,.5)}
 #top .ext-dd-list>*,#app .ext-dd-list>*{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-width:0;height:auto;width:auto;margin:0;padding:7px 8px;font-size:13px;font-weight:400;line-height:18px;text-align:left;color:var(--tx);background:none;border:0;border-radius:8px;box-shadow:none;cursor:pointer}
 #top .ext-dd-list>*:hover,#app .ext-dd-list>*:hover{background:var(--glass2)}
@@ -100,20 +98,80 @@ html:has(.ext-web-fs) #top,.detail:has(>.ext-web-fs)>.side{visibility:hidden}
 .ext-web-fs>#pl{height:100%;aspect-ratio:auto;margin:0;padding:0}
 .ext-web-fs>:not(#pl){display:none}
 /* Only scripts and clicks focus #pl (tabindex -1), so its focus ring is noise. */
-#pl{--ext-text:clamp(14px,1vw,24px);outline:none}
+#pl{--ext-text:clamp(14px,1vw,24px);outline:none;touch-action:pan-y pinch-zoom}
 #pl.ext-fs{border-radius:0;box-shadow:none;transition:none}
 .ext-web-fs>#pl video{object-fit:contain}
-#vd[controlslist]::-webkit-media-controls-fullscreen-button{display:none}
-.ext-fs-actions{display:none;position:absolute;z-index:5;right:calc(16px + env(safe-area-inset-right));bottom:calc(88px + env(safe-area-inset-bottom));gap:8px}
-#pl.ext-fs>.ext-fs-actions{display:flex}
-.ext-fs-actions>*{background:rgba(14,15,20,.7);border:1px solid var(--glass-bd);border-radius:999px;box-shadow:var(--hl)}
-.ext-fs-rate{display:flex;align-items:center;font-weight:600}
-.ext-fs-rate span{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
-.ext-fs-rate button{padding:8px 14px;background:none;box-shadow:none}
+/* The control bar of ext-player.js, over the bottom of the picture. */
+video-player,media-container{display:block;width:100%;height:100%}
+media-container{position:relative}
+.ext-bar{position:absolute;z-index:5;inset:auto 0 0;container-type:inline-size;padding:28px 12px 6px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));pointer-events:none}
+#pl.ext-fs .ext-bar{padding:28px calc(12px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))}
+/* only the controls take clicks, and only while they show */
+#pl.ext-pointer-active .ext-bar>*{pointer-events:auto}
+/* subtitles move above the bar while it shows, as they do for native controls; Firefox has no such hook */
+video::-webkit-media-text-track-container{transition:transform .2s .9s} /* back down once the bar has faded */
+#pl:has(.ext-bar).ext-pointer-active video::-webkit-media-text-track-container{transform:translateY(-60px);transition:none}
+.ext-slider{position:relative;display:flex;align-items:center;height:18px;cursor:pointer;touch-action:none}
+.ext-track{position:relative;width:100%;height:4px;border-radius:9px;background:rgba(255,255,255,.28)}
+.ext-slider:hover .ext-track{height:6px}
+.ext-buffer,.ext-fill{position:absolute;inset:0 auto 0 0;border-radius:inherit}
+.ext-buffer{width:var(--media-slider-buffer,0);background:rgba(255,255,255,.35)}
+.ext-fill{width:var(--media-slider-fill,0);background:var(--grad)}
+.ext-thumb{position:absolute;left:var(--media-slider-fill,0);width:13px;height:13px;border-radius:50%;background:#fff;transform:translateX(-50%)}
+.ext-preview{position:absolute;bottom:22px;padding:3px 9px;border-radius:7px;background:rgba(14,15,20,.92);font-size:13px;font-variant-numeric:tabular-nums;opacity:0;pointer-events:none}
+.ext-slider[data-pointing] .ext-preview{opacity:1}
+#pl .ext-bar-row{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;margin:0}
+#pl .ext-bar-row :is(button,media-play-button,media-mute-button){display:inline-flex;flex:none;align-items:center;justify-content:center;min-width:36px;height:36px;min-height:0;padding:0 6px;font-size:14px;font-weight:600;color:#fff;background:none;border:0;border-radius:9px;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;cursor:pointer}
+#pl .ext-bar-row :is(button,media-play-button,media-mute-button):hover{background:rgba(255,255,255,.14)}
+#pl .ext-bar-row .ext-icon{font-size:0}
+#pl .ext-bar-row [hidden]{display:none}
+.ext-times{flex:none;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ext-bar-row>.ext-skips{margin-left:auto}
+.ext-volume{flex:none;width:70px;margin:0 8px 0 4px}
+/* Glass and motion as in the Video.js skin; the offset clears the time slider. */
+.ext-bar-menu{--media-popover-side-offset:16px;--media-popover-boundary-offset:6px;padding:4px;font-size:13px;font-variant-numeric:tabular-nums;color:#fff;background:rgba(20,22,28,.5);-webkit-backdrop-filter:blur(16px) saturate(125%);backdrop-filter:blur(16px) saturate(125%);border:0;border-radius:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 0 0 1px rgba(255,255,255,.08),0 1px 3px rgba(0,0,0,.15);transform-origin:bottom;transition:opacity .15s,scale .15s,transform .15s,filter .15s}
+.ext-bar-menu:is([data-starting-style],[data-ending-style]){opacity:0;scale:.95;filter:blur(4px)}
+.ext-bar-menu[data-starting-style]{transform:translateY(8px)}
+.ext-bar-menu:not([data-open],[data-ending-style]){display:none}
+.ext-bar-menu [data-item]{display:block;padding:5px 14px;border-radius:8px;text-align:center;cursor:pointer}
+.ext-bar-menu [data-highlighted]{background:rgba(255,255,255,.12)}
+.ext-bar-menu [aria-checked=true]{font-weight:700;background:rgba(255,255,255,.22)}
+.ext-bar-menu [data-item]:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+#pl .ext-pointer :focus-visible{outline:none}
+/* The settings pages slide inside one popup, which takes the size of the open page. */
+#extSettings{box-sizing:border-box;padding:0;min-width:180px;max-width:min(280px,var(--media-menu-available-width,280px));width:var(--media-menu-width);height:var(--media-menu-height);max-height:var(--media-menu-available-height,50vh);overflow:hidden;transition-property:opacity,scale,transform,filter,width,height}
+/* Without anchor positioning Video.js places the popup only once, so a page that widens it would run off the screen. */
+@supports not (top:anchor(top)){#extSettings{width:280px}}
+#extSettings>media-menu-content{position:absolute;inset:0;box-sizing:border-box;padding:4px;overflow:auto;outline:none;transition:translate .15s,opacity .15s}
+#extSettings>[data-child-open]{translate:-100%;opacity:0}
+#extSettings>[data-submenu]:is([data-starting-style],[data-ending-style]){translate:100%;opacity:0}
+#extSettings [data-item]{overflow:hidden;padding-inline:10px;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+#extSettings [data-has-submenu]{display:flex;align-items:center;gap:16px}
+#extSettings [data-part=hint]{flex:1;min-width:0;overflow:hidden;text-align:right;text-overflow:ellipsis;opacity:.7}
+#extSettings [data-has-submenu]:after,#extSettings .ext-back:before{content:"";flex:none;width:6px;height:6px;border:solid;border-width:1.5px 1.5px 0 0;opacity:.7;rotate:45deg}
+#extSettings [data-has-submenu]:after{margin-left:-8px}
+#extSettings .ext-back:before{display:inline-block;margin:0 8px 1px 2px;rotate:-135deg}
+.ext-buffering{position:absolute;inset-inline:0;top:calc(50% - 16px);width:32px;height:32px;margin-inline:auto;pointer-events:none}
+.ext-buffering:not([data-visible]),#pl:has(>.ext-startup-spinner:not([hidden])) .ext-buffering{display:none}
+@container(max-width:560px){.ext-volume{display:none}}
+/* Phones: 片头 and 片尾 go under the player, and the volume keys stand in for the button. */
+@media(min-width:601px){.ext-below-bar>.ext-skips{display:none}}
+@media(max-width:600px){
+  .ext-bar{padding-inline:6px}
+  #pl .ext-bar-row{gap:0}
+  .ext-bar-row>.ext-skips,#pl .ext-bar-row media-mute-button:not([data-volume-level=off]){display:none}
+  #pl .ext-bar-row :is(button,media-play-button){min-width:34px}
+  #pl .ext-bar-row .ext-rate{margin-left:auto}
+  .ext-times{margin-left:4px;font-size:12px}
+  /* the picture is too low for a column */
+  .ext-bar-menu media-playback-rate-radio-group{display:grid;grid-template-columns:repeat(5,auto)}
+  .ext-bar-menu media-playback-rate-radio-group>[data-item]{padding:9px 10px}
+}
+@container(max-width:325px){.ext-times>span{display:none}}
 .ext-osd{position:absolute;z-index:5;inset-inline:12px;bottom:min(140px,25%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-#pl.ext-fs>.ext-osd{bottom:calc(140px + env(safe-area-inset-bottom))} /* above .ext-fs-actions */
+#pl.ext-fs>.ext-osd{bottom:calc(96px + env(safe-area-inset-bottom))} /* above .ext-bar */
 .ext-osd>div{max-width:100%;padding:5px 12px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font-size:var(--ext-text);text-align:center}
-.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:52px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}
+.ext-ad-notice{position:absolute;z-index:5;left:50%;bottom:72px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:95%;padding:5px 10px;border-radius:8px;background:rgba(0,0,0,.82);color:#fff;font-size:13px;pointer-events:none}
 .ext-ad-notice button{pointer-events:auto;background:rgba(255,255,255,.2);box-shadow:none;padding:4px 8px;white-space:nowrap}
 
 #pl>.ext-startup-spinner,.ext-poster-spinner{position:absolute;inset-inline:0;margin-inline:auto;pointer-events:none}
@@ -150,12 +208,16 @@ body.watching #qb .qb-dot{display:none}
   #pl .ext-player-overlays>.ov{margin-top:1.5em;padding-right:0}
   #pl>.ext-startup-spinner{top:calc(50% + 26px)}
   #pl:not(.ext-fs)>.ext-osd{bottom:12px}
+  /* above the bar, but not into the spinner */
+  #pl.ext-pointer-active:not(.ext-fs,:has(>.ext-startup-spinner:not([hidden])))>.ext-osd{bottom:62px}
 }
-/* Activity shows the header and fullscreen buttons; otherwise only the time stays, dimmed. */
-#pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions,.ext-player-time){transition:opacity .9s,visibility 0s .9s}
-#pl:not(.ext-pointer-active)>:is(.ext-player-overlays,.ext-fs-actions){opacity:0;visibility:hidden}
+/* Activity shows the header and the control bar; otherwise only the time stays, dimmed. The bar only turns transparent,
+   so that the keyboard can still reach it, which shows it. */
+#pl:not(.ext-pointer-active) :is(.ext-player-overlays,.ext-bar,.ext-player-time){transition:opacity .9s,visibility 0s .9s}
+#pl:not(.ext-pointer-active)>.ext-player-overlays{opacity:0;visibility:hidden}
+#pl:not(.ext-pointer-active) .ext-bar{opacity:0}
 #pl:not(.ext-pointer-active)>.ext-player-time{opacity:.7}
-#pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover>video{cursor:none}
+#pl.ext-cursor-idle:hover,#pl.ext-cursor-idle:hover video{cursor:none}
 
 /* Hero thumbnails: a row that scrolls, for any number of slides; upstream drops the 5th on below 1280px while the slides
    still turn to them. The padding keeps the lift and the ring of a thumbnail from being clipped. */
@@ -201,25 +263,30 @@ body.watching #qb .qb-dot{display:none}
 /* upstream's message box lets clicks through */
 .player .msg .ext-retry{pointer-events:auto;margin-left:10px;padding:4px 12px;font-size:13px;color:#fff;background:var(--grad);border:0;border-radius:999px}
 
-/* One row of text buttons, then an icon group that stays together at the far end. */
-/* one size for every text button in the row, pickers and grouped ones included */
-#app .pbtns>button,#app .pbtns>span>button{height:auto;padding:6px 12px}
-@media(min-width:761px){.pbtns{gap:6px}#app .pbtns>button,#app .pbtns>span>button{padding:7px 9px}}
-.ext-icons{display:flex;gap:6px;margin-left:auto}
-#app .pbtns .ext-icons button{width:34px;min-height:34px;padding:0}
-#app .pbtns .ext-icon{font-size:0}
+/* The hotkey list sits at the right end of the row under the player; below the control bar the buttons are there too. */
+.pbtns:not(.ext-below-bar)>.ext-keys{margin-left:auto}
+.ext-below-bar{justify-content:flex-end}
 .ext-icon:before{content:"";display:inline-block;vertical-align:middle;width:18px;height:18px;background:currentColor;-webkit-mask:var(--icon) center/contain no-repeat;mask:var(--icon) center/contain no-repeat}
-.ext-i-fav{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.8%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")}
-.ext-i-fav.ext-faved{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1-5.4-3-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z%27/%3E%3C/svg%3E")}
-.ext-i-fav.ext-faved:before{color:#ffb400}
-.ext-i-web{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%271.8%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Crect x=%272%27 y=%274%27 width=%2720%27 height=%2716%27 rx=%273%27/%3E%3Cpath d=%27M9 9l-3 3 3 3M15 9l3 3-3 3%27/%3E%3C/svg%3E")}
-.ext-i-full{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23000%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M3 8V4h5M16 4h5v4M21 16v4h-5M8 20H3v-4%27/%3E%3C/svg%3E")}
+/* Icons of Video.js 10 (Apache-2.0). It has none for the episode buttons and web fullscreen, so those combine its shapes. */
+.ext-i-gear{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M7.519 2.184c.357-1.578 2.605-1.579 2.962 0a1.518 1.518 0 0 0 2.292.949c1.368-.864 2.957.727 2.094 2.096-.56.886-.074 2.06.949 2.292 1.579.356 1.578 2.606 0 2.962a1.52 1.52 0 0 0-.95 2.293c.864 1.369-.725 2.96-2.093 2.095a1.52 1.52 0 0 0-2.292.95c-.357 1.578-2.606 1.578-2.962 0a1.52 1.52 0 0 0-2.292-.95c-1.368.864-2.957-.726-2.094-2.095a1.52 1.52 0 0 0-.949-2.293c-1.579-.356-1.579-2.606 0-2.962a1.52 1.52 0 0 0 .95-2.292c-.864-1.369.725-2.96 2.093-2.096.887.56 2.061.074 2.292-.95m1.48 3.474a3.343 3.343 0 1 0 .002 6.687 3.343 3.343 0 0 0-.002-6.687%27/%3E%3C/svg%3E")}
+.ext-i-play{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Crect width=%275%27 height=%2714%27 x=%272%27 y=%272%27 rx=%271.75%27/%3E%3Crect width=%275%27 height=%2714%27 x=%2711%27 y=%272%27 rx=%271.75%27/%3E%3C/svg%3E")}
+.ext-i-play[data-paused]{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637%27/%3E%3C/svg%3E")}
+.ext-i-next,.ext-i-previous{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cg transform=%27translate(-1.2 1.8) scale(.8)%27%3E%3Cpath d=%27m14.051 10.723-7.985 4.964a1.98 1.98 0 0 1-2.758-.638A2.06 2.06 0 0 1 3 13.964V4.036C3 2.91 3.895 2 5 2c.377 0 .747.109 1.066.313l7.985 4.964a2.057 2.057 0 0 1 .627 2.808c-.16.257-.373.475-.627.637%27/%3E%3C/g%3E%3Crect width=%273%27 height=%2712%27 x=%2713.5%27 y=%273%27 rx=%271.4%27/%3E%3C/svg%3E")}
+.ext-i-previous:before{transform:scaleX(-1)}
+.ext-i-volume{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M15.6 3.3c-.4-.4-1-.4-1.4 0s-.4 1 0 1.4C15.4 5.9 16 7.4 16 9s-.6 3.1-1.8 4.3c-.4.4-.4 1 0 1.4.2.2.5.3.7.3.3 0 .5-.1.7-.3C17.1 13.2 18 11.2 18 9s-.9-4.2-2.4-5.7%27/%3E%3Cpath d=%27M.714 6.008h3.072l4.071-3.857c.5-.376 1.143 0 1.143.601V15.28c0 .602-.643.903-1.143.602l-4.071-3.858H.714c-.428 0-.714-.3-.714-.752V6.76c0-.451.286-.752.714-.752m10.568.59a.91.91 0 0 1 0-1.316.91.91 0 0 1 1.316 0c1.203 1.203 1.47 2.216 1.522 3.208q.012.255.011.51c0 1.16-.358 2.733-1.533 3.803a.7.7 0 0 1-.298.156c-.382.106-.873-.011-1.018-.156a.91.91 0 0 1 0-1.316c.57-.57.995-1.551.995-2.487 0-.944-.26-1.667-.995-2.402%27/%3E%3C/svg%3E")}
+.ext-i-volume[data-volume-level=low]{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M.714 6.008h3.072l4.071-3.857c.5-.376 1.143 0 1.143.601V15.28c0 .602-.643.903-1.143.602l-4.071-3.858H.714c-.428 0-.714-.3-.714-.752V6.76c0-.451.286-.752.714-.752m10.568.59a.91.91 0 0 1 0-1.316.91.91 0 0 1 1.316 0c1.203 1.203 1.47 2.216 1.522 3.208q.012.255.011.51c0 1.16-.358 2.733-1.533 3.803a.7.7 0 0 1-.298.156c-.382.106-.873-.011-1.018-.156a.91.91 0 0 1 0-1.316c.57-.57.995-1.551.995-2.487 0-.944-.26-1.667-.995-2.402%27/%3E%3C/svg%3E")}
+.ext-i-volume[data-volume-level=off]{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M.714 6.008h3.072l4.071-3.857c.5-.376 1.143 0 1.143.601V15.28c0 .602-.643.903-1.143.602l-4.071-3.858H.714c-.428 0-.714-.3-.714-.752V6.76c0-.451.286-.752.714-.752M14.5 7.586l-1.768-1.768a1 1 0 1 0-1.414 1.414L13.085 9l-1.767 1.768a1 1 0 0 0 1.414 1.414l1.768-1.768 1.768 1.768a1 1 0 0 0 1.414-1.414L15.914 9l1.768-1.768a1 1 0 0 0-1.414-1.414z%27/%3E%3C/svg%3E")}
+.ext-i-web{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M4 2h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4m0 2a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z%27/%3E%3Cg transform=%27translate(3.6 3.6) scale(.6)%27%3E%3Cpath d=%27M9.57 3.617A1 1 0 0 0 8.646 3H4c-.552 0-1 .449-1 1v4.646a.996.996 0 0 0 1.001 1 1 1 0 0 0 .706-.293l4.647-4.647a1 1 0 0 0 .216-1.089m4.812 4.812a1 1 0 0 0-1.089.217l-4.647 4.647a.998.998 0 0 0 .708 1.706H14c.552 0 1-.449 1-1V9.353a1 1 0 0 0-.618-.924%27/%3E%3C/g%3E%3C/svg%3E")}
+.ext-web-fs .ext-i-web{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath fill-rule=%27evenodd%27 d=%27M4 2h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4H4a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4m0 2a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z%27/%3E%3Cg transform=%27translate(3.6 3.6) scale(.6)%27%3E%3Cpath d=%27M7.883 1.93a.99.99 0 0 0-1.09.217L2.146 6.793A.998.998 0 0 0 2.853 8.5H7.5c.551 0 1-.449 1-1V2.854a1 1 0 0 0-.617-.924m7.263 7.57H10.5c-.551 0-1 .449-1 1v4.646a.996.996 0 0 0 1.001 1.001 1 1 0 0 0 .706-.293l4.646-4.646a.998.998 0 0 0-.707-1.707z%27/%3E%3C/g%3E%3C/svg%3E")}
+.ext-i-full{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M9.57 3.617A1 1 0 0 0 8.646 3H4c-.552 0-1 .449-1 1v4.646a.996.996 0 0 0 1.001 1 1 1 0 0 0 .706-.293l4.647-4.647a1 1 0 0 0 .216-1.089m4.812 4.812a1 1 0 0 0-1.089.217l-4.647 4.647a.998.998 0 0 0 .708 1.706H14c.552 0 1-.449 1-1V9.353a1 1 0 0 0-.618-.924%27/%3E%3C/svg%3E")}
+:not(.ext-web-fs)>.ext-fs .ext-i-full{--icon:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 18 18%27%3E%3Cpath d=%27M7.883 1.93a.99.99 0 0 0-1.09.217L2.146 6.793A.998.998 0 0 0 2.853 8.5H7.5c.551 0 1-.449 1-1V2.854a1 1 0 0 0-.617-.924m7.263 7.57H10.5c-.551 0-1 .449-1 1v4.646a.996.996 0 0 0 1.001 1.001 1 1 0 0 0 .706-.293l4.646-4.646a.998.998 0 0 0-.707-1.707z%27/%3E%3C/svg%3E")}
 /* one tip for every control, a box of its own: upstream's hover shine uses the buttons' pseudo-element and clips it */
 .ext-tip{position:fixed;z-index:60;transform:translate(-50%,-100%);padding:5px 9px;font-size:12px;line-height:16px;width:max-content;max-width:min(360px,calc(100vw - 8px));color:var(--tx);background:rgba(22,24,31,.97);border-radius:6px;pointer-events:none}
 .ext-tip.ext-below{transform:translate(-50%,0)}
 .ext-tip.hidden{display:none}
 .ext-skips{display:flex;gap:6px}
 #app .pbtns .ext-skip.ext-set{color:var(--ac)}
+.ext-below-bar>#bRate{display:none} /* still holds the chosen speed for app.js */
 
 /* Player hotkeys, listed on hover or focus; touch screens have no keyboard. */
 .ext-keys{position:relative;z-index:20;display:flex;align-items:center}

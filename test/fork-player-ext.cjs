@@ -548,13 +548,13 @@ test('automatic fallback skips sequels and short lists, matches episodes, and ig
   }
 });
 
-test('show the selected episode in the tab and offer 1.75x once', () => {
+test('show the selected episode in the tab and offer the extra speeds once', () => {
   const { document, nodes, render, listeners } = playerPage();
   const options = [{ value: '2' }];
   nodes['#bRate'] = {
-    value: '1.75',
+    value: '1.75', options,
     querySelector: s => options.find(o => s === `option[value="${o.value}"]`),
-    add: (option, before) => options.splice(options.indexOf(before), 0, option)
+    add: (option, before) => options.splice(before ? options.indexOf(before) : options.length, 0, option)
   };
   nodes['#nowp'] = { textContent: '终极名单 第二季' };
   nodes['#eps .ep.on'] = { textContent: '04' };
@@ -563,7 +563,7 @@ test('show the selected episode in the tab and offer 1.75x once', () => {
   nodes['#eps .ep.on'].textContent = '第05集';
   render();
   assert.equal(document.title, '终极名单 第二季 第05集');
-  assert.deepEqual(options.map(o => o.value), ['1.75', '2']);
+  assert.deepEqual(options.map(o => o.value), ['1.75', '2', '2.25', '2.5', '2.75']);
   const video = { id: 'vd', playbackRate: 1 };
   listeners.loadedmetadata({ target: video });
   assert.equal(video.playbackRate, 1.75);

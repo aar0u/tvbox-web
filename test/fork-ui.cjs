@@ -69,6 +69,7 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     console.log('ok line picker visible, not clipped');
 
     const webFullscreen = page.locator('.ext-web-fs-btn');
+    await page.locator('#pl').hover(); // the button sits in the control bar, which hides when idle
     await webFullscreen.click();
     assert.ok(await page.locator('.ext-web-fs').evaluate(el => {
       const { x, y, width, height } = el.getBoundingClientRect();
@@ -77,6 +78,25 @@ const ADMIN = (process.env.ADMIN_PATH || 'admin').replace(/^\/+|\/+$/g, '');
     assert.equal(await page.locator('#searchInput').isVisible(), false, 'navigation must not be focusable behind the player');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.ext-web-fs').count(), 0);
+    console.log('ok web fullscreen fills the page, Esc leaves it');
+
+    const speed = (value) => page.waitForFunction((v) => document.querySelector('#vd').playbackRate === v, value, { timeout: 5000 });
+    await page.locator('#pl').hover();
+    await page.locator('.ext-rate').click();
+    await page.locator('#extRateMenu').getByText('1.5', { exact: true }).click();
+    await speed(1.5);
+    await page.locator('#extRateMenu').waitFor({ state: 'hidden', timeout: 5000 });
+    console.log('ok speed menu opens and sets the speed');
+
+    await page.route(/videojs\.min\.js/, (r) => r.abort());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#pl .ext-player-time').waitFor({ state: 'attached', timeout: 60000 }); // ext.js has set up the player
+    assert.equal(await page.locator('.ext-bar').count(), 0);
+    assert.ok(await page.locator('#vd').evaluate((v) => v.controls), 'native controls must stay without Video.js');
+    assert.ok(await page.locator('#bNext').isVisible(), 'the upstream buttons must stay without Video.js');
+    await page.selectOption('#bRate', '1.25');
+    await speed(1.25);
+    console.log('ok native controls without Video.js');
 
     assert.deepEqual(errors, [], 'page errors');
     console.log('fork ui checks passed');

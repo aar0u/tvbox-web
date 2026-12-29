@@ -241,24 +241,12 @@
     if (spinner) spinner.hidden = !loading;
   };
 
-  // The player has no audio track menu, so only say that the source offers a choice.
-  function showAudioTracks(manifest) {
-    var info = $('#lineInfo'), names = new Set();
-    if (!info) return;
-    (manifest.match(/^#EXT-X-MEDIA:.*TYPE=AUDIO.*$/gm) || []).forEach(function (line) {
-      var name = /[:,]NAME="([^"]*)"/.exec(line), language = /[:,]LANGUAGE="([^"]*)"/.exec(line);
-      names.add((name && name[1]) || (language && language[1]) || '未命名'); // each bitrate group repeats the same names
-    });
-    var label = $('.ext-audio', info);
-    if (label) label.remove();
-    if (names.size < 2) return;
-    label = document.createElement('span');
-    label.className = 'ext-audio';
-    label.textContent = ' · 音轨 ×' + names.size;
-    label.title = Array.from(names).join(' / ');
-    info.appendChild(label);
-  }
-
+  // Called for every hls.js before it attaches; without a filtering loader once the viewer has undone the filter.
+  window.tvbFollowHls = function (hls, video, playlistLoader) {
+    if (playlistLoader) hls.once(window.Hls.Events.DESTROYING, playlistLoader.dismissNotice);
+    window.tvbAudioTracks?.(hls, video);
+    window.tvbSubtitleTracks?.(hls, video);
+  };
   window.tvbHlsPlaylistLoader = function (player, playOriginal, local, extendStartup) {
     var singleTimeline = true, notice, noticeTimer;
     function dismissNotice() {
@@ -293,7 +281,6 @@
             // Do not shorten one track independently of another track or variant.
             singleTimeline = (text.match(/^#EXT-X-STREAM-INF:/gm) || []).length <= 1 && !/^#EXT-X-MEDIA:.*(?:,|:)URI=/m.test(text);
             if (!singleTimeline) reportAdFilter({ outcome: 'skip-multi' });
-            showAudioTracks(text);
           }
           var report = serverFilter && networkDetails && networkDetails.getResponseHeader && networkDetails.getResponseHeader('X-TVB-HLS-Filter');
           if (!report && serverFilter && typeof text === 'string' && text.startsWith('#EXTM3U\n# TVB: filtering\n')) {
@@ -460,7 +447,7 @@
     }
   }
 
-  // A button with a grid of choices under it, shared by the search scope and the config, site and speed pickers.
+  // A button with a grid of choices under it, shared by the search scope and the config and site pickers.
   // `closed(target)` gets the outside element that was clicked or tabbed to, if that is how it closed.
   function dropdown(opened, closed) {
     var host = document.createElement('span'), btn = document.createElement('button'), list = document.createElement('div');
@@ -502,8 +489,8 @@
     window.addEventListener('keydown', function keys(e) {
       if (host.isConnected === false) return window.removeEventListener('keydown', keys, true);
       if (!host.contains(e.target) && list.classList.contains('hidden')) return;
-      // arrows are how a TV remote moves on; app.js's navigation covers .pbtns, so also the speed list
-      var pass = /^Arrow/.test(e.key) && (list.classList.contains('hidden') || host.closest('.pbtns'));
+      // arrows are how a TV remote moves on
+      var pass = /^Arrow/.test(e.key) && list.classList.contains('hidden');
       // Not focusout: that fires on mousedown, and the click handler above already covers the pointer.
       if (pass || e.key === 'Tab') setTimeout(function () { if (!host.contains(document.activeElement)) toggle(false, document.activeElement); });
       if (pass) return;
@@ -544,7 +531,6 @@
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
     select.addEventListener('change', show);
-    select.extShow = show; // for a value set by code, which fires no change
     new MutationObserver(fill).observe(select, { childList: true });
     fill();
     return dd.host;
@@ -757,11 +743,13 @@
     var seq = ++saveSeq, player = window.tvbFlushHistory, ctl = window.AbortController ? new AbortController() : null;
     if (ctl) setTimeout(function () { ctl.abort(); }, 5000);
     return fetch('/api/history', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true, signal: ctl && ctl.signal })
-      .then(function (r) { return r.ok; }, function () { return false; })
+      .then(function (r) { return r.text().then(function () { return r.ok; }); }) // an unread answer stays open until the abort
+      .catch(function () { return false; })
       .then(function (ok) {
         if (seq !== saveSeq) return ok; // an older answer must not overrule a newer one
+        // During playback the next save makes up for a single failure; a forced one, as on pause, may be the last.
+        if (!ok && (force || failedIn === player)) toast('观看记录保存失败，请检查网络或刷新页面', 5000);
         failedIn = ok ? null : player;
-        if (!ok) toast('观看记录保存失败，请检查网络或刷新页面', 5000);
         return ok;
       });
   };
@@ -970,6 +958,13 @@
     button.onclick = function () { toggleSkip(key); };
     return button;
   }
+  // One pair in the control bar and one under the player for screens too narrow for that; CSS shows one of them.
+  function skipPair() {
+    var pair = document.createElement('span');
+    pair.className = 'ext-skips'; // wraps as a whole: two bare times must stay in order
+    pair.append(skipButton('opening'), skipButton('ending'));
+    return pair;
+  }
   // The tip of whichever [data-tip] element the mouse or the keyboard is on.
   var tipBox;
   // none over an open list, and a list entry only needs one when its text is cut off
@@ -1006,13 +1001,12 @@
     button.setAttribute('aria-label', tip);
     button.setAttribute('data-tip', tip);
   }
-  // app.js writes 收藏's state as its text, a star first.
-  function markFav() {
-    var fav = $('#bFav');
-    if (!fav || !fav.textContent) return;
-    var on = fav.textContent.charAt(0) === '★';
-    iconButton(fav, 'ext-i-fav', on ? '取消收藏' : '收藏');
-    fav.classList.toggle('ext-faved', on);
+  // The control bar's two fullscreen buttons say what a click does now; CSS changes their icons.
+  function nameFullscreen(player) {
+    var button = $('.ext-bar .ext-web-fs-btn'), web = player.parentElement.classList.contains('ext-web-fs');
+    if (!button) return;
+    iconButton(button, 'ext-i-web', web ? '退出网页全屏' : '网页全屏');
+    iconButton($('#bFs'), 'ext-i-full', !web && player.classList.contains('ext-fs') ? '退出全屏' : '全屏');
   }
   // Keeps the speeds ascending; adding an option already listed moves it.
   function placeRate(rate, option) {
@@ -1022,32 +1016,28 @@
     var rate = $('#bRate');
     if (!rate || !Number.isFinite(speed) || speed <= 0) return;
     var value = String(speed);
-    if (!rate.querySelector('option[value="' + value + '"]')) placeRate(rate, new Option(value + 'x', value));
+    if (!rate.querySelector('option[value="' + value + '"]')) {
+      placeRate(rate, new Option(value + 'x', value));
+      var menu = $('#extRateMenu media-playback-rate-radio-group');
+      if (menu) menu.rates = rateList(rate);
+    }
     rate.value = value;
-    if (rate.extShow) rate.extShow();
-    syncFullscreenRate();
+    showRate();
   };
+  function rateList(rate) { return Array.from(rate.options, function (o) { return o.value; }).join(' '); }
   document.addEventListener('ratechange', function (e) {
     var video = e.target;
     // Loading a new source can reset playbackRate before metadata is available.
     if (video.id === 'vd' && video.readyState) window.tvbSetRatePicker(video.playbackRate);
-    syncFullscreenRate();
     syncPlayerTime();
   }, true);
-  function syncFullscreenRate() {
-    var label = $('.ext-fs-rate span'), rate = $('#bRate');
+  function showRate() {
+    var label = $('.ext-rate'), rate = $('#bRate');
     if (label && rate) label.textContent = rate.value + 'x';
   }
-  function stepRate(direction) {
-    var rate = $('#bRate');
-    var speeds = Array.from(rate.options, function (o) { return Number(o.value); }).sort(function (a, b) { return a - b; });
-    var speed = speeds[speeds.indexOf(Number(rate.value)) + direction];
-    if (!speed) return;
-    rate.value = String(speed);
-    rate.dispatchEvent(new Event('change'));
-  }
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement) return;
+    // an open menu of the control bar takes this Escape
+    if (e.key !== 'Escape' || document.fullscreenElement || document.webkitFullscreenElement || $('.ext-bar-menu[data-open]')) return;
     var exit = $('.ext-web-fs .ext-web-fs-btn');
     if (exit) { e.preventDefault(); exit.click(); }
   });
@@ -1058,18 +1048,24 @@
     if (!next || (a.id !== 'bRate' && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) return;
     if (e.key === 'n') next.click();
     else if (e.key === 'c') location.hash = '#/home';
-    else if (e.key === 'w') {
-      var web = $('.ext-web-fs-btn');
-      if (!web) return;
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) return web.click();
-      // only after the player has handled leaving fullscreen, or it would undo the web fullscreen look
-      document.addEventListener(document.exitFullscreen ? 'fullscreenchange' : 'webkitfullscreenchange', function () { web.click(); }, { once: true });
-      (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    }
+    else if (e.key === 'w') $('.ext-web-fs-btn')?.click();
   });
-  function playerActivity(player) {
+  // `held()` is true while the control bar has to stay, as when paused.
+  function playerActivity(player, held) {
     var idle, hasCursor = false, touching = false;
-    function hide() { clearTimeout(idle); hasCursor = false; player.classList.remove('ext-pointer-active', 'ext-cursor-idle'); }
+    function hide() {
+      hasCursor = false;
+      if (held()) return; // the running idle timer hides it later
+      clearTimeout(idle);
+      player.classList.remove('ext-pointer-active', 'ext-cursor-idle');
+    }
+    function rest() {
+      idle = setTimeout(function () {
+        if (held()) return rest();
+        player.classList.remove('ext-pointer-active');
+        if (hasCursor) player.classList.add('ext-cursor-idle');
+      }, 2500);
+    }
     function show(e) {
       if (e && e.pointerType) {
         hasCursor = e.pointerType === 'mouse' || e.pointerType === 'pen';
@@ -1077,20 +1073,18 @@
       }
       player.classList.add('ext-pointer-active');
       clearTimeout(idle);
-      if (!touching) idle = setTimeout(function () {
-        player.classList.remove('ext-pointer-active');
-        if (hasCursor) player.classList.add('ext-cursor-idle');
-      }, 2500);
+      if (!touching) rest();
     }
     player.addEventListener('pointerenter', show);
     player.addEventListener('pointermove', show);
     player.addEventListener('pointerdown', show);
     // Touch pointers also "leave" on every finger lift; let the idle timer hide the controls then.
     player.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
-    function touch(e) { touching = e.touches.length > 0; show(); }
+    function touch(e) { touching = e.targetTouches.length > 0; show(); }
     player.addEventListener('touchstart', touch, { passive: true });
     player.addEventListener('touchend', touch);
     player.addEventListener('touchcancel', touch);
+    player.addEventListener('focusin', function (e) { if (e.target !== player) show(); });
     player.addEventListener('play', show, true);
     player.addEventListener('pause', show, true);
     player.addEventListener('ratechange', show, true);
@@ -1100,10 +1094,12 @@
       // Native fullscreen replaces web fullscreen, so every way out returns to the normal page.
       if (element) player.parentElement.classList.remove('ext-web-fs');
       player.classList.toggle('ext-fs', native);
+      nameFullscreen(player);
       if (native) focus(); else hide();
     }
     player.addEventListener('fullscreenchange', changed);
     player.addEventListener('webkitfullscreenchange', changed);
+    if (held()) show(); // the video has yet to load
     return focus;
   }
   function updatePlayerControls() {
@@ -1117,73 +1113,51 @@
     if (title && episode) title += ' ' + episode;
     if (document.title !== (title || defaultTitle)) document.title = title || defaultTitle;
 
-    var rate = $('#bRate');
-    if (rate && !rate.querySelector('option[value="1.75"]')) {
-      placeRate(rate, new Option('1.75x', '1.75'));
-    }
-    var slow = rate && rate.querySelector('option[value="0.75"]'); // app.js lists it last
-    if (slow && slow.index > 0 && Number(rate.options[slow.index - 1].value) > 0.75) placeRate(rate, slow);
-    var player = $('#pl'), fullscreen = $('#bFs');
-    if (player && !$('.ext-player-time', player)) {
-      var time = document.createElement('span');
-      time.className = 'ext-player-time'; time.setAttribute('aria-hidden', 'true');
-      player.appendChild(time);
-      syncPlayerTime();
-    }
-    if (player && fullscreen && !$('.ext-web-fs-btn', fullscreen.parentElement)) {
-      player.tabIndex = -1;
-      var focusPlayer = playerActivity(player);
-      var button = document.createElement('button');
-      button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
-      button.onclick = function () {
-        var active = player.parentElement.classList.toggle('ext-web-fs');
-        player.classList.toggle('ext-fs', active);
-        focusPlayer();
-      };
-      var keys = document.createElement('span');
-      keys.className = 'ext-keys';
-      keys.innerHTML = '<span tabindex="0" role="note" aria-label="快捷键">?</span><dl>' +
-        [['空格', '暂停'], ['← →', '快退/快进'], ['f', '全屏'], ['w', '网页全屏'], ['n', '下一集'], ['c', '关闭播放']]
-          .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
-      // 收藏 and the picture buttons are an icon group at the far end; moved rather than CSS-ordered so Tab follows what is seen
-      var icons = document.createElement('span'), fav = $('#bFav');
-      icons.className = 'ext-icons';
-      iconButton(button, 'ext-i-web', '网页全屏');
-      iconButton(fullscreen, 'ext-i-full', '全屏');
-      rate.classList.add('ext-native');
-      var skips = document.createElement('span');
-      skips.className = 'ext-skips'; // the pair wraps together: two bare times must stay in order
-      // the picker comes last: a dropdown has no hover shine, so it does not sit among buttons that do
-      fullscreen.parentElement.append(skips, rate, picker(rate, '播放速度'), icons);
-      skips.append(skipButton('opening'), skipButton('ending'));
-      if (fav) icons.append(fav);
-      icons.append(button, fullscreen, keys);
-      showSkips();
-      var actions = document.createElement('div');
-      actions.className = 'ext-fs-actions';
-      actions.innerHTML = '<div class="ext-fs-rate"><button type="button" aria-label="减速">−</button><span></span><button type="button" aria-label="加速">+</button></div><button type="button" class="ext-next">下一集</button><button type="button">退出全屏</button>';
-      var buttons = actions.querySelectorAll('button');
-      buttons[0].onclick = function () { stepRate(-1); };
-      buttons[1].onclick = function () { stepRate(1); };
-      buttons[2].onclick = function () { $('#bNext').click(); };
-      buttons[3].onclick = function () { (player.parentElement.classList.contains('ext-web-fs') ? button : fullscreen).click(); };
-      // The tap that reveals the buttons starts on the video but can end as a click on a button.
-      var pressed;
-      player.addEventListener('pointerdown', function (e) { pressed = e; }, true);
-      actions.addEventListener('click', function (e) { if (e.detail && !actions.contains(pressed.target)) e.stopPropagation(); }, true);
-      player.appendChild(actions);
-      var video = $('#vd');
-      // Native fullscreen shows only the video, without our overlays. Browsers without controlsList keep their own button and double-click.
-      if ('controlsList' in video) {
-        video.setAttribute('controlslist', 'nofullscreen'); // also turns off Chrome's own click to pause
-        var mouse = function (action) { return function () { if (pressed && pressed.pointerType === 'mouse') action(); }; }; // taps show the controls, double taps seek
-        video.addEventListener('click', mouse(function () { if (video.paused) video.play().catch(function () { }); else video.pause(); }));
-        video.addEventListener('dblclick', mouse(function () { fullscreen.click(); }));
+    var player = $('#pl'), rate = $('#bRate');
+    if (rate && !rate.querySelector('option[value="1.75"]')) ['1.75', '2.25', '2.5', '2.75'].forEach(function (v) { placeRate(rate, new Option(v + 'x', v)); });
+    // The rest sets a new player up once; .ext-keys is the last thing it adds to the page.
+    if (!player || $('.ext-keys', player.parentElement)) return;
+    placeRate(rate, rate.querySelector('option[value="0.75"]')); // app.js lists it last
+    var time = document.createElement('span');
+    time.className = 'ext-player-time'; time.setAttribute('aria-hidden', 'true');
+    player.appendChild(time);
+    syncPlayerTime();
+    player.tabIndex = -1;
+    var fullscreen = $('#bFs'), row = fullscreen.parentElement;
+    var button = document.createElement('button');
+    button.type = 'button'; button.className = 'ext-web-fs-btn'; button.textContent = '网页全屏';
+    button.onclick = function () {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        // only after the player has handled leaving fullscreen, or it would undo the web fullscreen look
+        document.addEventListener(document.exitFullscreen ? 'fullscreenchange' : 'webkitfullscreenchange', function () { button.click(); }, { once: true });
+        return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
       }
-      syncFullscreenRate();
+      var active = player.parentElement.classList.toggle('ext-web-fs');
+      player.classList.toggle('ext-fs', active);
+      nameFullscreen(player);
+      focusPlayer();
+    };
+    row.append(skipPair());
+    var previous = $('#bPrev'), next = $('#bNext');
+    var bar = window.tvbControlBar?.(player, $('#vd'), { previous: previous, next: next, skips: skipPair(), web: button, fullscreen: fullscreen,
+      rates: rateList(rate), pickRate: window.tvbSetRatePicker });
+    if (bar) {
+      iconButton(previous, 'ext-i-previous', '上一集');
+      iconButton(next, 'ext-i-next', '下一集');
+      nameFullscreen(player);
+      row.classList.add('ext-below-bar');
+      // Right-aligned, near the bar's own buttons, the most used one last; moved so that Tab follows.
+      row.append($('#bFav'), $('#bSwitch'));
+      showRate();
     }
-    var fsNext = player && $('.ext-next', player);
-    if (fsNext) fsNext.hidden = !ep || !$('#eps .ep[data-i="' + (Number(ep.getAttribute('data-i')) + 1) + '"]');
+    var keys = document.createElement('span');
+    keys.className = 'ext-keys';
+    keys.innerHTML = '<span tabindex="0" role="note" aria-label="快捷键">?</span><dl>' +
+      [['空格', '暂停'], ['← →', '快退/快进'], ['f', '全屏'], bar && ['w', '网页全屏'], ['n', '下一集'], ['c', '关闭播放']].filter(Boolean)
+        .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + k[1] + '</dd>'; }).join('') + '</dl>';
+    row.append(keys);
+    var focusPlayer = playerActivity(player, bar ? bar.held : function () { return false; });
+    showSkips();
   }
   new MutationObserver(function () { pollHistory(true); }).observe($('#app'), { childList: true });
   function wrapSitePicker() {
@@ -1217,7 +1191,7 @@
     var on = dots.findIndex(function (dot) { return dot.classList.contains('on'); });
     if (on >= 0) dots[(on + (dx < 0 ? 1 : dots.length - 1)) % dots.length].click();
   });
-  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); markFav(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
+  new MutationObserver(function () { wrapSitePicker(); markSources(); updatePlayerControls(); followHero(); markAllEnds(); }).observe($('#app'), { childList: true, subtree: true }); // app.js rebuilds #app on every navigation
   updatePlayerControls();
 
   // Esc closes the ☰ menu, as it does our dropdowns.

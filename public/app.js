@@ -299,7 +299,7 @@
     var d = dirs[e.key]; if (!d) return;
     if (/INPUT|SELECT|TEXTAREA/.test(a.tagName)) return;
     if (parseHash().path === '/detail' && (a === document.body || a.tagName === 'VIDEO' || a.id === 'pl')) return; // player keys seek
-    var els = [].filter.call(document.querySelectorAll('.vod,#topCats a,#navLinks a,.tab,.ep,#searchInput,.pbtns button,.more'), function (x) { return x.offsetParent !== null; });
+    var els = [].filter.call(document.querySelectorAll('.vod,#topCats a,#navLinks a,.tab,.ep,#searchInput,.pbtns button,.pbtns media-play-button,.pbtns media-mute-button,.more'), function (x) { return x.offsetParent !== null; });
     if (!els.length) return;
     if (a === document.body || els.indexOf(a) < 0) { e.preventDefault(); (document.querySelector('#app .vod,#app .tab') || els[0]).focus(); return; }
     var r = a.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, best = null, bs = 1e12;
@@ -544,14 +544,18 @@
 
     // touch gestures: double-tap sides to seek, horizontal swipe to seek
     (function gestures() {
-      var lastTap = 0, sx = 0, sy = 0, st = 0, moving = false;
-      pl.addEventListener('touchstart', function (e) { if (e.touches.length !== 1) return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = video.currentTime; moving = false; }, { passive: true });
+      var lastTap = 0, sx = 0, sy = 0, st = 0, moving = false, single = false;
+      function cancel() { single = false; if (moving) { moving = false; msg(''); } }
+      pl.addEventListener('touchcancel', cancel);
+      pl.addEventListener('touchstart', function (e) { if (e.touches.length !== 1) { cancel(); return; } single = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = video.currentTime; moving = false; }, { passive: true });
       pl.addEventListener('touchmove', function (e) {
+        if (!single || !video.duration) return;
         var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
-        if (!moving && Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 2 && e.touches[0].clientY < pl.getBoundingClientRect().bottom - 50) moving = true;
+        if (!moving && Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 2 && e.touches[0].clientY < pl.getBoundingClientRect().bottom - 50) { moving = true; sx += dx > 0 ? 30 : -30; dx = e.touches[0].clientX - sx; }
         if (moving && video.duration) { var t = Math.max(0, Math.min(video.duration, st + dx / pl.clientWidth * 120)); msg(fmtTime(t) + ' / ' + fmtTime(video.duration)); }
       }, { passive: true });
       pl.addEventListener('touchend', function (e) {
+        if (!single || e.touches.length) { cancel(); return; }
         var x = e.changedTouches[0].clientX;
         if (moving && video.duration) { video.currentTime = Math.max(0, Math.min(video.duration, st + (x - sx) / pl.clientWidth * 120)); msg(''); moving = false; return; }
         var now = Date.now(), r = pl.getBoundingClientRect();
@@ -561,7 +565,7 @@
           if (rel < 0.35) { video.currentTime = Math.max(0, video.currentTime - 10); toast('« 10秒', 800); }
           else if (rel > 0.65) { video.currentTime = video.currentTime + 10; toast('10秒 »', 800); }
         }
-        lastTap = now;
+        lastTap = e.target === video ? now : 0;
       });
     })();
     document.addEventListener('keydown', onKey, true);
@@ -834,7 +838,7 @@
         var hls = new Hls({ pLoader: playlistLoader,
           debug: (function () { try { return localStorage.getItem('tvb_debug') === '1'; } catch (e) { return false; } })(), defaultAudioCodec: 'mp4a.40.2', maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 30, enableWorker: true, lowLatencyMode: false, fragLoadingMaxRetry: 3, manifestLoadingMaxRetry: 1, levelLoadingMaxRetry: 2, startPosition: P.resumeAt > 0 ? P.resumeAt : -1 });
         P.hls = hls; var mediaRecovered = false;
-        if (playlistLoader) hls.once(Hls.Events.DESTROYING, playlistLoader.dismissNotice);
+        window.tvbFollowHls?.(hls, video, playlistLoader);
         if (P.resumeAt > 0) hls.once(Hls.Events.LEVEL_UPDATED, function (_ev, d) { if (token === P.playToken && d.details && !d.details.live && d.details.totalduration > 0 && P.resumeAt >= d.details.totalduration - 8) { P.resumeAt = 0; hls.startLoad(0); } });
         hls.on(Hls.Events.ERROR, function (ev, d) {
           if (!d.fatal) return;
