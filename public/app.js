@@ -904,7 +904,9 @@
     // currentTime is 0 until the media loads, so use the pending start position until then
     function playPos() { return video.readyState ? video.currentTime : P.resumeAt; }
     function playCurrent(startAt, reason, forceProxy, original) {
-      var line = P.lines[P.li], ep = line.eps[P.ei];
+      var line = P.lines[P.li], ep = line.eps[P.ei], key = P.site + '|' + P.id + '|' + line.flag;
+      // failover skips failed lines, so only the viewer comes back to one
+      if (P.tried[key]) { delete P.tried[key]; renderLines(pickLine); }
       P.switching = false; P.resumeAt = startAt || 0;
       var token = ++P.playToken;
       msg('解析中…', true); $('#srcinfo').textContent = siteName(P.site) + ' · ' + line.flag;
@@ -949,6 +951,7 @@
       }
       // 2) same title on other sites
       var cs = srcCur(); if (cs) cs.ok = false;
+      renderLines(pickLine);
       crossSiteSwitch(pos, why);
     }
 
@@ -1099,6 +1102,7 @@
       function race() {
         if (racing || adopted) return; racing = true;
         hist.then(function (h) {
+          if (P.destroyed) return;
           // no source memory (user 2026-11-03): every play races for the fastest source that meets the resolution bar
           cands.sort(function (a, b) { return (b.s - a.s) || ((state.siteMap[a.site] ? state.siteMap[a.site].score : 3000) - (state.siteMap[b.site] ? state.siteMap[b.site].score : 3000)); });
           var batch = cands.filter(function (c) { return !c.tried; }).slice(0, 4);
@@ -1148,7 +1152,7 @@
     }
 
     cleanup = function () {
-      P.destroyed = true; document.body.classList.remove('watching'); if (P.afStop) P.afStop(); saveHistory(true); destroyEngine();
+      P.destroyed = true; P.playToken++; document.body.classList.remove('watching'); if (P.afStop) P.afStop(); saveHistory(true); destroyEngine();
       document.removeEventListener('keydown', onKey, true); document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', onHide);
       window.tvbFlushHistory = null;
     };

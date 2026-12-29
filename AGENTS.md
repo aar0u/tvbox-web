@@ -37,7 +37,7 @@ Self-use fork of `zkn9797/tvbox-web`. It adds FongMi-style browsing, HLS ad filt
 | 中转 | `proxy`, or `proxy-m3u8` with `sp` true | Required headers, mixed content, DRM, or a direct start that failed; that failure keeps the site on the relay for 20 minutes in that browser. |
 | 插件 | `local` | The spider returned a URL on the server itself (`/jp/`, `/api/spproxy/`), so only the spider knows the origin. There is no relay retry. |
 
-**A playback failure never switches to another config.** The player retries a failed direct stream through the full relay when that applies, then tries the other lines of the same 片源, then other sites in the same config, then stops with an error.
+**A playback failure never switches to another config.** A source that has played is first resolved again; if that request fails, the player stays on it and offers a retry button. Otherwise the player retries a failed direct stream through the full relay when that applies, then tries the other lines of the same 片源, then other sites in the same config, then stops with an error.
 
 The config in use is not always the one in the top-right dropdown:
 

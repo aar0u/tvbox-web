@@ -180,7 +180,7 @@ async function playRequestFailure() {
   for (const [reason, expectedFailures, buttons] of [['resume', [], 1], [undefined, ['offline'], 0]]) {
     const failures = [], offers = [];
     let requests = 0;
-    const P = { playToken: 0, li: 0, ei: 0, lines: [{ flag: 'main', eps: [{ url: 'u' }] }] };
+    const P = { playToken: 0, li: 0, ei: 0, tried: {}, lines: [{ flag: 'main', eps: [{ url: 'u' }] }] };
     const run = () => new Promise(setImmediate);
     vm.runInNewContext(playCurrent + '\nplayCurrent(30, reason);', {
       P, reason, msg() {}, siteName: () => '', playQs: () => '', onFail: why => failures.push(why),
